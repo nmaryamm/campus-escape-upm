@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 766" width="1480" height="766" role="img" aria-label="System architecture: browser, Express server and SQLite database" font-family="'Segoe UI', Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#49566a"/></marker></defs>
+<rect width="1480" height="766" fill="#ffffff"/>
+<text x="40" y="44" font-size="24" font-weight="700" fill="#1b2430" text-anchor="start">System architecture of Campus Escape UPM: After Dark</text>
+<rect x="40" y="72" width="400" height="520" rx="10" fill="#eef5fd" stroke="#3b78b8" stroke-width="2"/>
+<text x="60" y="104" font-size="20" font-weight="700" fill="#235c97" text-anchor="start">Browser</text>
+<text x="60" y="126" font-size="14" font-weight="400" fill="#566173" text-anchor="start">HTML, Tailwind CSS, JavaScript</text>
+<rect x="620" y="72" width="500" height="520" rx="10" fill="#eef7f0" stroke="#3c8a55" stroke-width="2"/>
+<text x="640" y="104" font-size="20" font-weight="700" fill="#256a3c" text-anchor="start">Server</text>
+<text x="640" y="126" font-size="14" font-weight="400" fill="#566173" text-anchor="start">Node.js and Express</text>
+<rect x="1260" y="72" width="180" height="520" rx="10" fill="#fdf5e8" stroke="#b27a1e" stroke-width="2"/>
+<text x="1280" y="104" font-size="20" font-weight="700" fill="#8a5a0c" text-anchor="start">Database</text>
+<text x="1280" y="126" font-size="14" font-weight="400" fill="#566173" text-anchor="start">SQLite</text>
+<rect x="60" y="146" width="360" height="80" rx="6" fill="#ffffff" stroke="#3b78b8" stroke-width="1.5"/>
+<text x="74" y="171" font-size="16" font-weight="600" fill="#1b2430" text-anchor="start">Screens and controls</text>
+<text x="74" y="193" font-size="14" font-weight="400" fill="#566173" text-anchor="start">Menus, login, puzzles, conversations</text>
+<text x="74" y="214" font-size="14" font-weight="400" fill="#566173" text-anchor="start">ui/, puzzles/</text>
+<rect x="60" y="346" width="360" height="80" rx="6" fill="#ffffff" stroke="#3b78b8" stroke-width="1.5"/>
+<text x="74" y="371" font-size="16" font-weight="600" fill="#1b2430" text-anchor="start">Game logic</text>
+<text x="74" y="393" font-size="14" font-weight="400" fill="#566173" text-anchor="start">Player, guards, Phantom, clock, choices</text>
+<text x="74" y="414" font-size="14" font-weight="400" fill="#566173" text-anchor="start">main.js, player.js, guards.js, game/</text>
+<rect x="60" y="246" width="360" height="80" rx="6" fill="#ffffff" stroke="#3b78b8" stroke-width="1.5"/>
+<text x="74" y="271" font-size="16" font-weight="600" fill="#1b2430" text-anchor="start">3D campus</text>
+<text x="74" y="293" font-size="14" font-weight="400" fill="#566173" text-anchor="start">Buildings, characters, collisions (Three.js)</text>
+<text x="74" y="314" font-size="14" font-weight="400" fill="#566173" text-anchor="start">world/</text>
+<rect x="60" y="478" width="360" height="80" rx="6" fill="#ffffff" stroke="#3b78b8" stroke-width="1.5"/>
+<text x="74" y="503" font-size="16" font-weight="600" fill="#1b2430" text-anchor="start">Server connection</text>
+<text x="74" y="525" font-size="14" font-weight="400" fill="#566173" text-anchor="start">Login, autosave, resume, result</text>
+<text x="74" y="546" font-size="14" font-weight="400" fill="#566173" text-anchor="start">services/session.js, services/api.js</text>
+<path d="M240 430 V474" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<rect x="640" y="146" width="460" height="80" rx="6" fill="#ffffff" stroke="#3c8a55" stroke-width="1.5"/>
+<text x="654" y="171" font-size="16" font-weight="600" fill="#1b2430" text-anchor="start">1. Security checks</text>
+<text x="654" y="193" font-size="14" font-weight="400" fill="#566173" text-anchor="start">Security headers, rate limits, CSRF check, login session</text>
+<text x="654" y="214" font-size="14" font-weight="400" fill="#566173" text-anchor="start">middleware/</text>
+<rect x="640" y="250" width="460" height="80" rx="6" fill="#ffffff" stroke="#3c8a55" stroke-width="1.5"/>
+<text x="654" y="275" font-size="16" font-weight="600" fill="#1b2430" text-anchor="start">2. API routes</text>
+<text x="654" y="297" font-size="14" font-weight="400" fill="#566173" text-anchor="start">/api/auth, game routes, /api/admin (admins only)</text>
+<text x="654" y="318" font-size="14" font-weight="400" fill="#566173" text-anchor="start">routes/</text>
+<rect x="640" y="354" width="460" height="80" rx="6" fill="#ffffff" stroke="#3c8a55" stroke-width="1.5"/>
+<text x="654" y="379" font-size="16" font-weight="600" fill="#1b2430" text-anchor="start">3. Input validation</text>
+<text x="654" y="401" font-size="14" font-weight="400" fill="#566173" text-anchor="start">Every input is checked again with Zod</text>
+<text x="654" y="422" font-size="14" font-weight="400" fill="#566173" text-anchor="start">validation.js</text>
+<rect x="640" y="458" width="460" height="101" rx="6" fill="#ffffff" stroke="#3c8a55" stroke-width="1.5"/>
+<text x="654" y="483" font-size="16" font-weight="600" fill="#1b2430" text-anchor="start">4. Services</text>
+<text x="654" y="505" font-size="14" font-weight="400" fill="#566173" text-anchor="start">Accounts, puzzle answers, saved games, choices,</text>
+<text x="654" y="526" font-size="14" font-weight="400" fill="#566173" text-anchor="start">endings, scores, admin actions</text>
+<text x="654" y="547" font-size="14" font-weight="400" fill="#566173" text-anchor="start">services/</text>
+<path d="M870 226 V246" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M870 330 V350" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M870 434 V454" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M1285 470 v76 a65 16 0 0 0 130 0 v-76" fill="#ffffff" stroke="#b27a1e" stroke-width="1.5"/><ellipse cx="1350" cy="470" rx="65" ry="16" fill="#ffffff" stroke="#b27a1e" stroke-width="1.5"/>
+<text x="1350" y="516" font-size="15" font-weight="600" fill="#1b2430" text-anchor="middle">campus.db</text>
+<text x="1350" y="537" font-size="14" font-weight="400" fill="#566173" text-anchor="middle">12 tables</text>
+<path d="M1104 512 H1281" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="1190" y="478" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">Prepared</text>
+<text x="1190" y="497" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">SQL</text>
+<path d="M420 500 H530 V180 H636" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="530" y="152" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">Requests (JSON)</text>
+<text x="530" y="170" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">with login cookie</text>
+<path d="M640 540 H424" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="530" y="562" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">Answers (JSON)</text>
+<rect x="40" y="622" width="1080" height="76" rx="10" fill="#f4f1fa" stroke="#7459a8" stroke-width="2"/>
+<text x="60" y="652" font-size="18" font-weight="700" fill="#59408c" text-anchor="start">Shared rules</text>
+<text x="60" y="678" font-size="14" font-weight="400" fill="#566173" text-anchor="start">shared/</text>
+<text x="210" y="652" font-size="15" font-weight="400" fill="#1b2430" text-anchor="start">Game data, account rules and story rules. The browser and the server load the same files,</text>
+<text x="210" y="676" font-size="15" font-weight="400" fill="#1b2430" text-anchor="start">so the ending a player sees is always the ending the server records.</text>
+<path d="M240 592 V622 M870 592 V622" stroke="#7459a8" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="40" y="736" font-size="15" font-weight="400" fill="#566173" text-anchor="start">One program does both jobs: the Express server also sends the game files to the browser. Puzzle answers stay on the server and are never sent.</text>
+</svg>
