@@ -588,15 +588,24 @@ export function buildPhantomRig() {
   hood.position.set(0, 2.04, 0.02);
   root.add(hood);
 
+  const voidFaceMat = new THREE.MeshBasicMaterial({
+    color: '#020205',
+    transparent: true,
+    opacity: 1,
+  });
   const voidFace = new THREE.Mesh(
     new THREE.SphereGeometry(0.16, 12, 10),
-    new THREE.MeshBasicMaterial({ color: '#020205' })
+    voidFaceMat
   );
   voidFace.position.set(0, 2.02, 0.14);
   root.add(voidFace);
 
   // Glowing crimson eyes
-  const eyeMat = new THREE.MeshBasicMaterial({ color: '#ff2e2e' });
+  const eyeMat = new THREE.MeshBasicMaterial({
+    color: '#ff2e2e',
+    transparent: true,
+    opacity: 1,
+  });
   const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), eyeMat);
   leftEye.scale.set(1.4, 0.65, 0.6);
   leftEye.position.set(-0.068, 2.06, 0.275);
@@ -611,11 +620,243 @@ export function buildPhantomRig() {
   auraLight.position.set(0, 1.9, 0.45);
   root.add(auraLight);
 
+  function setOpacity(alpha) {
+    const a = Math.max(0, Math.min(1, alpha));
+    robeMat.opacity = 0.92 * a;
+    shroudMat.opacity = 0.62 * a;
+    voidFaceMat.opacity = a;
+    eyeMat.opacity = a;
+    robeMat.depthWrite = a > 0.25;
+  }
+
   return {
     root,
     mantle,
     leftArm,
     rightArm,
     auraLight,
+    setOpacity,
   };
 }
+
+/**
+ * Builds Puan Rahmah (Night Librarian) — realistic Malaysian university librarian
+ * wearing navy/teal baju kurung, hijab, glasses, and holding a checkout clipboard.
+ */
+export function buildLibrarianRig() {
+  const root = new THREE.Group();
+  addContactShadow(root, 0.46, 0.42);
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: '#d8a679', roughness: 0.72 });
+  const hijabMat = new THREE.MeshStandardMaterial({ color: '#0f766e', roughness: 0.85 });
+  const bajuMat = new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.82 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: '#99f6e4', roughness: 0.55 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.6 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.7, roughness: 0.25 });
+
+  // Grounded shoes
+  [-0.1, 0.1].forEach((sx) => {
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.21), shoeMat);
+    shoe.position.set(sx, 0.04, 0.03);
+    root.add(shoe);
+  });
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.position.set(0, 0.86, 0);
+  root.add(bodyPivot);
+
+  // Flowing skirt / kain
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.28, 0.82, 16), bajuMat);
+  skirt.position.set(0, -0.41, 0);
+  skirt.castShadow = true;
+  bodyPivot.add(skirt);
+
+  // Modest tunic / baju kurung top
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.205, 0.54, 14), bajuMat);
+  torso.position.set(0, 0.24, 0);
+  torso.castShadow = true;
+  bodyPivot.add(torso);
+
+  // Subtle lanyard & staff ID badge
+  const lanyard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.04), trimMat);
+  lanyard.position.set(0, 0.34, 0.175);
+  bodyPivot.add(lanyard);
+  const badge = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.11, 0.015),
+    new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 })
+  );
+  badge.position.set(0, 0.22, 0.195);
+  bodyPivot.add(badge);
+
+  // Arms holding checkout clipboard
+  const makeArm = (side) => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.22, 0.44, 0.02);
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.36, 6, 10), bajuMat);
+    sleeve.position.y = -0.18;
+    sleeve.castShadow = true;
+    arm.add(sleeve);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 10), skinMat);
+    hand.position.y = -0.39;
+    arm.add(hand);
+    bodyPivot.add(arm);
+    return arm;
+  };
+  const leftArm = makeArm(-1);
+  const rightArm = makeArm(1);
+  leftArm.rotation.x = -0.78;
+  leftArm.rotation.z = 0.18;
+  rightArm.rotation.x = -0.78;
+  rightArm.rotation.z = -0.18;
+
+  // Clipboard held in front
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.31, 0.02),
+    new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.78 })
+  );
+  board.position.set(0, 0.17, 0.33);
+  board.rotation.x = -0.65;
+  bodyPivot.add(board);
+  const sheet = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.2, 0.26),
+    new THREE.MeshBasicMaterial({ color: '#fef9c3' })
+  );
+  sheet.position.set(0, 0.18, 0.342);
+  sheet.rotation.x = -0.65;
+  bodyPivot.add(sheet);
+
+  // Head + neat draped hijab
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.68, 0.01);
+  bodyPivot.add(headGroup);
+
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 16), skinMat);
+  face.scale.set(0.95, 1.05, 0.98);
+  headGroup.add(face);
+
+  const hijabWrap = new THREE.Mesh(new THREE.SphereGeometry(0.165, 16, 16), hijabMat);
+  hijabWrap.position.set(0, 0.015, -0.025);
+  hijabWrap.scale.set(1.02, 1.08, 1.04);
+  hijabWrap.castShadow = true;
+  headGroup.add(hijabWrap);
+
+  const hijabDrape = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.22, 0.28, 14), hijabMat);
+  hijabDrape.position.set(0, -0.16, 0.0);
+  headGroup.add(hijabDrape);
+
+  // Eyes + reading glasses
+  const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+  [-0.048, 0.048].forEach((ex) => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), eyeMat);
+    eye.position.set(ex, 0.02, 0.132);
+    headGroup.add(eye);
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.005, 6, 12), glassMat);
+    frame.position.set(ex, 0.02, 0.142);
+    headGroup.add(frame);
+  });
+
+  return { root, bodyPivot, headGroup };
+}
+
+/**
+ * Builds Dr. Faizal (Senior Lecturer) — realistic Malaysian professor
+ * wearing crisp collared batik-accent shirt, slacks, glasses, and holding lecture notes.
+ */
+export function buildLecturerRig() {
+  const root = new THREE.Group();
+  addContactShadow(root, 0.46, 0.42);
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: '#c68f60', roughness: 0.72 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.78 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.85 });
+  const tieMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.55 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.88 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.55 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.8, roughness: 0.25 });
+
+  // Grounded legs & trousers
+  [-0.11, 0.11].forEach((lx) => {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.62, 6, 10), vestMat);
+    leg.position.set(lx, 0.44, 0);
+    leg.castShadow = true;
+    root.add(leg);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.085, 0.23), shoeMat);
+    shoe.position.set(lx, 0.045, 0.04);
+    root.add(shoe);
+  });
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.position.set(0, 0.9, 0);
+  root.add(bodyPivot);
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.54, 0.23), shirtMat);
+  torso.position.set(0, 0.27, 0);
+  torso.castShadow = true;
+  bodyPivot.add(torso);
+
+  // Tie
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.34, 0.02), tieMat);
+  tie.position.set(0, 0.29, 0.122);
+  bodyPivot.add(tie);
+
+  // Academic blazer / shoulders
+  [-0.13, 0.13].forEach((sx) => {
+    const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.245), vestMat);
+    lapel.position.set(sx, 0.27, 0);
+    lapel.castShadow = true;
+    bodyPivot.add(lapel);
+  });
+
+  const buildArm = (side) => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.25, 0.47, 0.02);
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.38, 6, 10), vestMat);
+    sleeve.position.y = -0.19;
+    sleeve.castShadow = true;
+    arm.add(sleeve);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), skinMat);
+    hand.position.y = -0.41;
+    arm.add(hand);
+    bodyPivot.add(arm);
+    return arm;
+  };
+  const leftArm = buildArm(-1);
+  const rightArm = buildArm(1);
+  leftArm.rotation.x = -0.58;
+  rightArm.rotation.x = -0.18;
+
+  // Lecture folder in left hand
+  const folder = new THREE.Mesh(
+    new THREE.BoxGeometry(0.26, 0.03, 0.34),
+    new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.65 })
+  );
+  folder.position.set(0, -0.39, 0.13);
+  leftArm.add(folder);
+
+  // Head + hair + glasses
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.71, 0.01);
+  bodyPivot.add(headGroup);
+
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), skinMat);
+  face.scale.set(0.95, 1.06, 0.98);
+  face.castShadow = true;
+  headGroup.add(face);
+
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.158, 14, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+  hair.position.set(0, 0.025, -0.012);
+  headGroup.add(hair);
+
+  const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+  [-0.05, 0.05].forEach((ex) => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), eyeMat);
+    eye.position.set(ex, 0.02, 0.136);
+    headGroup.add(eye);
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.005, 6, 12), glassMat);
+    frame.position.set(ex, 0.02, 0.146);
+    headGroup.add(frame);
+  });
+
+  return { root, bodyPivot, headGroup };
+}
+

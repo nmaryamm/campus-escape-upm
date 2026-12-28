@@ -5,7 +5,7 @@
 
 export const GAME_LIMITS = {
   maxMinutes: 360, // 6:00 AM
-  maxBattery: 10,
+  maxBattery: 15, // starts at 10; the power bank and wall chargers can go above that
   speedrunMinutes: 180, // 3:00 AM
   batterySaverPercent: 5,
 };
@@ -27,7 +27,7 @@ export const COLLECTIBLE_DEFS = [
     id: 'col_floppy_disk',
     name: 'Old Floppy Disk',
     location: 'Cafeteria Maintenance Crate',
-    position: [63.6, 1.35, 39.0],
+    position: [56.0, 1.15, 39.0],
   },
   {
     id: 'col_convocation_photo',

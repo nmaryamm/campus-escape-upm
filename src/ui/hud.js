@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import {
   ACHIEVEMENTS_META,
   COLLECTIBLE_DEFS,
@@ -7,7 +8,7 @@ import {
   notifyState,
 } from '../game/state.js';
 import { getAftermath, getSideObjectives, isSceneAvailable } from '../game/dialogues.js';
-import { ENRICHED_ENDING_VARIANTS } from '../game/story.js';
+import { ENRICHED_ENDING_VARIANTS, TOTAL_STORY_CLUES } from '../game/story.js';
 import {
   ACCOUNT_MESSAGES,
   EMAIL_PATTERN,
@@ -135,8 +136,70 @@ export function createHudUI(container, worldData, callbacks) {
       <!-- First-Person Crosshair -->
       <div id="fps-crosshair" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-1.5 w-1.5 rounded-full bg-slate-100/80"></div>
 
-      <!-- Center-Bottom Interaction Prompt -->
+      <!-- Center-Bottom Interaction Prompt (fallback when target is behind camera) -->
       <div id="hud-interact-prompt" class="hidden absolute bottom-20 left-1/2 -translate-x-1/2 rounded-xl border border-sky-400/60 bg-slate-950/95 px-4 py-2 font-mono text-xs font-bold text-sky-200 shadow-xl"></div>
+
+      <!-- World-Anchored Floating Interaction Keycap Prompt -->
+      <div id="hud-world-prompt" class="hidden fixed top-0 left-0 z-20 pointer-events-none will-change-transform">
+        <div id="world-prompt-pill" class="flex items-center gap-2 rounded-xl border border-sky-400/75 bg-slate-950/92 px-2.5 py-1.5 shadow-[0_6px_22px_rgba(2,6,23,0.85)] backdrop-blur-sm">
+          <span id="world-prompt-key" class="flex h-6 min-w-6 items-center justify-center rounded-md border border-sky-300/70 bg-sky-400 px-1.5 font-mono text-xs font-extrabold leading-none text-slate-950 shadow-sm">E</span>
+          <span id="world-prompt-label" class="whitespace-nowrap font-mono text-[11px] font-bold tracking-wide text-slate-100">Open Door</span>
+        </div>
+        <div id="world-prompt-caret" class="mx-auto -mt-1 h-2 w-2 rotate-45 border-r border-b border-sky-400/75 bg-slate-950/92"></div>
+      </div>
+
+      <!-- Hiding Locker/Booth Frame Overlay -->
+      <div id="hide-frame-overlay" class="hidden fixed inset-0 pointer-events-none z-10" style="background: linear-gradient(90deg, rgba(2,6,23,0.92) 0%, rgba(2,6,23,0.42) 14%, rgba(2,6,23,0.08) 28%, rgba(2,6,23,0.08) 72%, rgba(2,6,23,0.42) 86%, rgba(2,6,23,0.92) 100%), repeating-linear-gradient(180deg, rgba(2,6,23,0.58) 0px, rgba(2,6,23,0.58) 5px, rgba(2,6,23,0) 5px, rgba(2,6,23,0) 36px);"></div>
+
+      <!-- Hiding Heartbeat Management Panel -->
+      <div id="hud-hide-panel" class="hidden absolute bottom-8 left-1/2 -translate-x-1/2 z-30 w-[320px] sm:w-[376px] max-w-[calc(100vw-24px)] rounded-2xl border border-slate-700/90 bg-slate-950/92 p-3.5 shadow-2xl pointer-events-auto">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <div id="hide-heart-wrap" class="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-950/50 transition-transform duration-75">
+              <svg id="hide-heart-svg" viewBox="0 0 24 24" class="h-5 w-5 text-emerald-400" fill="currentColor" aria-hidden="true">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="flex items-baseline gap-1.5">
+                <span id="hide-bpm-value" class="font-mono text-xl font-bold leading-none text-emerald-300">84</span>
+                <span class="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">BPM</span>
+              </div>
+              <div id="hide-threat-label" class="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-300">Quiet outside...</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <div id="hide-feedback-text" class="font-mono text-[11px] font-semibold text-emerald-300">Steady breath</div>
+            <div id="hide-torch-hint" class="hidden font-mono text-[10px] text-amber-300/90">F: Torch off calms faster</div>
+          </div>
+        </div>
+
+        <!-- Horizontal Breath Rhythm Gauge -->
+        <div class="relative mt-3 h-5 w-full overflow-hidden rounded-full border border-slate-700 bg-slate-900">
+          <div id="hide-zone" class="absolute top-0 bottom-0 rounded-sm border-x border-emerald-300/80 bg-emerald-500/35" style="left: 38%; width: 24%;"></div>
+          <div id="hide-cursor" class="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.95)]" style="left: 10%;"></div>
+        </div>
+
+        <!-- Panic Exposure Bar (shown when pulse is dangerously high) -->
+        <div id="hide-panic-wrap" class="hidden mt-2">
+          <div class="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-rose-300">
+            <span>Heart racing too loud!</span>
+            <span id="hide-panic-pct">0%</span>
+          </div>
+          <div class="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div id="hide-panic-bar" class="h-full bg-rose-500" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div class="mt-3 flex items-center gap-2">
+          <button id="btn-hide-breathe" type="button" class="flex-1 rounded-xl bg-emerald-500 px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider text-slate-950 hover:bg-emerald-400 active:scale-[0.98] transition">
+            Breathe (Space)
+          </button>
+          <button id="btn-hide-exit" type="button" class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 font-mono text-xs font-semibold text-slate-200 hover:border-slate-500 hover:text-white transition">
+            Exit (E)
+          </button>
+        </div>
+      </div>
 
       <!-- Bottom-Left Stack: SMS, Inventory Chips & Quick Hints -->
       <div class="flex flex-col gap-1.5 absolute bottom-36 sm:bottom-3 left-3 max-w-[min(32rem,calc(100vw-200px))] pointer-events-none">
@@ -216,6 +279,26 @@ export function createHudUI(container, worldData, callbacks) {
   const detectionBar = uiLayer.querySelector('#hud-detection-bar');
   const fpsCrosshair = uiLayer.querySelector('#fps-crosshair');
   const interactPromptEl = uiLayer.querySelector('#hud-interact-prompt');
+  const worldPromptEl = uiLayer.querySelector('#hud-world-prompt');
+  const worldPromptPillEl = uiLayer.querySelector('#world-prompt-pill');
+  const worldPromptKeyEl = uiLayer.querySelector('#world-prompt-key');
+  const worldPromptLabelEl = uiLayer.querySelector('#world-prompt-label');
+  const worldPromptCaretEl = uiLayer.querySelector('#world-prompt-caret');
+  const hideFrameEl = uiLayer.querySelector('#hide-frame-overlay');
+  const hidePanelEl = uiLayer.querySelector('#hud-hide-panel');
+  const hideHeartWrapEl = uiLayer.querySelector('#hide-heart-wrap');
+  const hideHeartSvgEl = uiLayer.querySelector('#hide-heart-svg');
+  const hideBpmValueEl = uiLayer.querySelector('#hide-bpm-value');
+  const hideThreatLabelEl = uiLayer.querySelector('#hide-threat-label');
+  const hideFeedbackEl = uiLayer.querySelector('#hide-feedback-text');
+  const hideTorchHintEl = uiLayer.querySelector('#hide-torch-hint');
+  const hideZoneEl = uiLayer.querySelector('#hide-zone');
+  const hideCursorEl = uiLayer.querySelector('#hide-cursor');
+  const hidePanicWrapEl = uiLayer.querySelector('#hide-panic-wrap');
+  const hidePanicBarEl = uiLayer.querySelector('#hide-panic-bar');
+  const hidePanicPctEl = uiLayer.querySelector('#hide-panic-pct');
+  const btnHideBreathe = uiLayer.querySelector('#btn-hide-breathe');
+  const btnHideExit = uiLayer.querySelector('#btn-hide-exit');
   const inventoryEl = uiLayer.querySelector('#hud-inventory');
   const smsToastEl = uiLayer.querySelector('#hud-sms-toast');
   const smsSenderEl = uiLayer.querySelector('#sms-sender');
@@ -235,6 +318,10 @@ export function createHudUI(container, worldData, callbacks) {
   let voiceTimeout = 0;
   let bannerTimeout = 0;
   let lastVoiceShown = null;
+  let lastInventorySig = '';
+  let lastBannerText = null;
+  let lastWorldPromptSig = '';
+  const projectVec = new Vector3();
   let toastActive = false;
   let loadingProgress = 0;
   let loadingLabel = 'Building 300m night campus...';
@@ -284,11 +371,13 @@ export function createHudUI(container, worldData, callbacks) {
     btnMinimapToggle.textContent = minimapExpanded ? 'Collapse' : 'Expand';
   });
 
-  // Mobile touch buttons
+  // Mobile touch buttons & hiding heartbeat actions
   uiLayer.querySelector('#mob-interact')?.addEventListener('click', () => callbacks.onMobileInteract());
   uiLayer.querySelector('#mob-torch')?.addEventListener('click', () => callbacks.onMobileTorch());
   uiLayer.querySelector('#mob-jump')?.addEventListener('click', () => callbacks.onMobileJump());
   uiLayer.querySelector('#mob-bike')?.addEventListener('click', () => callbacks.onMobileBike());
+  btnHideBreathe?.addEventListener('click', () => callbacks.onBreathPulse?.());
+  btnHideExit?.addEventListener('click', () => callbacks.onExitHide?.());
 
   // Virtual Joystick pointer handling
   const joyBase = uiLayer.querySelector('#touch-joystick-base');
@@ -348,7 +437,7 @@ export function createHudUI(container, worldData, callbacks) {
       toastEl.classList.add('hidden');
       toastActive = false;
       showNextToast();
-    }, 3400);
+    }, 2400);
   }
 
   // Track overlay signature so inputs/sliders aren't clobbered during HUD-only updates
@@ -716,7 +805,7 @@ export function createHudUI(container, worldData, callbacks) {
           </div>
           <div class="rounded-xl border border-slate-800 bg-slate-950 p-3 text-center">
             <div class="text-[11px] font-mono text-slate-400">Story Clues</div>
-            <div class="mt-0.5 font-mono text-base font-bold text-emerald-300">${gameState.discoveredClues.length}/8</div>
+            <div class="mt-0.5 font-mono text-base font-bold text-emerald-300">${gameState.discoveredClues.length}/${TOTAL_STORY_CLUES}</div>
           </div>
         </div>
 
@@ -1062,6 +1151,7 @@ export function createHudUI(container, worldData, callbacks) {
                 <h3 class="font-mono text-xs font-bold uppercase tracking-wider text-rose-400">Threats &amp; Survival</h3>
                 <p class="text-slate-300 leading-relaxed">
                   <strong>Chasing Guards:</strong> Guards chase you if they see you or hear sprinting/bike bells nearby. Watch your <strong>Stamina</strong>!<br/>
+                  <strong>Hiding &amp; Heartbeat:</strong> Duck into booths or lockers (<span class="text-amber-300">E</span>). Press <span class="text-emerald-300">Space</span> inside the green rhythm bar to steady your breathing and keep your heart rate low.<br/>
                   <strong>1998 Phantom:</strong> Appears after the PA voice. Shine your <strong>Phone Torchlight (F)</strong> directly at it to slow it down. Grab the green <strong>Power Bank (+4%)</strong> near Lecture Hall!
                 </p>
               </div>
@@ -1146,7 +1236,7 @@ export function createHudUI(container, worldData, callbacks) {
             'Step 2/5: Walk East out the Lab door and match the 4 wires on the red Fuse Box (E) to restore power.';
         } else if (!gameState.collectibles.includes('col_floppy_disk') && !gameState.hasKeycard) {
           objectiveTextEl.textContent =
-            'Step 3/5: Visit the Cafeteria (Southeast) to collect the Old Floppy Disk (E) BEFORE entering the Server Room!';
+            'Step 3/5: Enter the Cafeteria (South Door, E) to collect the Old Floppy Disk inside BEFORE the Server Room!';
         } else if (!gameState.serverDoorUnlocked) {
           objectiveTextEl.textContent =
             'Step 4/5: Return to the FCS Server Room and solve the 8-bit Binary Keypad (E).';
@@ -1182,7 +1272,7 @@ export function createHudUI(container, worldData, callbacks) {
         bannerTimeout = window.setTimeout(() => bannerEl.classList.add('hidden'), 7000);
       }
 
-      // Item Found Pop Callout
+      // Item Found / Puzzle Completion Pop Callout
       if (gameState.itemCallout && gameState.itemCallout.nonce !== lastCalloutNonce) {
         lastCalloutNonce = gameState.itemCallout.nonce;
         itemCalloutEl.textContent = gameState.itemCallout.text;
@@ -1192,7 +1282,7 @@ export function createHudUI(container, worldData, callbacks) {
         window.clearTimeout(calloutTimeout);
         calloutTimeout = window.setTimeout(() => {
           itemCalloutEl.classList.add('hidden');
-        }, 3200);
+        }, 2000);
       }
 
       // Incoming SMS Notification Toast
@@ -1205,7 +1295,7 @@ export function createHudUI(container, worldData, callbacks) {
         window.clearTimeout(smsTimeout);
         smsTimeout = window.setTimeout(() => {
           smsToastEl.classList.add('hidden');
-        }, 6200);
+        }, 4000);
       }
 
       // Voice Glitch Subtitle
@@ -1217,7 +1307,7 @@ export function createHudUI(container, worldData, callbacks) {
         voiceTimeout = window.setTimeout(() => {
           voiceLayer.classList.add('hidden');
           gameState.voiceSubtitle = null;
-        }, 5200);
+        }, 3400);
       }
 
       // Darkness vignette when battery == 0 or torch off
@@ -1255,36 +1345,53 @@ export function createHudUI(container, worldData, callbacks) {
         'hidden',
         gameState.cameraMode !== 'first' || gameState.paused || Boolean(gameState.activeModal)
       );
-      if (gameState.interactPrompt && !gameState.paused && !gameState.activeModal) {
-        interactPromptEl.textContent = gameState.interactPrompt;
-        interactPromptEl.classList.remove('hidden');
-      } else {
+      if (!gameState.interactPrompt || gameState.isHiding || gameState.paused || gameState.activeModal || gameState.isCaughtScreen) {
         interactPromptEl.classList.add('hidden');
+        worldPromptEl?.classList.add('hidden');
       }
 
-      // Inventory chips
+      const showHidePanel =
+        gameState.isHiding && !gameState.paused && !gameState.activeModal && !gameState.isCaughtScreen;
+      hideFrameEl?.classList.toggle('hidden', !showHidePanel);
+      hidePanelEl?.classList.toggle('hidden', !showHidePanel);
+      if (showHidePanel) {
+        updateHideMiniGame();
+      }
+
+      // Inventory chips (diff-guarded to avoid DOM churn on every HUD tick)
       const chips = [...gameState.inventory];
       if (gameState.onBicycle) chips.push('Bicycle (R Bell · B Dismount)');
-      inventoryEl.innerHTML = chips
-        .map(
-          (item) =>
-            `<span class="rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1 font-mono text-[11px] text-slate-200">${escapeHtml(item)}</span>`
-        )
-        .join('');
+      const invSig = chips.join('|');
+      if (invSig !== lastInventorySig) {
+        lastInventorySig = invSig;
+        inventoryEl.innerHTML = chips
+          .map(
+            (item) =>
+              `<span class="rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1 font-mono text-[11px] text-slate-200">${escapeHtml(item)}</span>`
+          )
+          .join('');
+      }
 
       // Mobile controls visibility
       mobileControlsEl.classList.toggle(
         'hidden',
-        !forceMobileControls || gameState.paused || Boolean(gameState.activeModal)
+        !forceMobileControls || gameState.isHiding || gameState.paused || Boolean(gameState.activeModal)
       );
     } else {
       darknessEl.classList.add('hidden');
+      worldPromptEl?.classList.add('hidden');
+      interactPromptEl.classList.add('hidden');
+      hideFrameEl?.classList.add('hidden');
+      hidePanelEl?.classList.add('hidden');
       caughtFlash.classList.add('hidden');
       caughtFlash.classList.remove('flex');
       voiceLayer.classList.add('hidden');
       if (smsToastEl) smsToastEl.classList.add('hidden');
+      bannerEl.classList.add('hidden');
       window.clearTimeout(smsTimeout);
+      window.clearTimeout(bannerTimeout);
       lastSmsNonce = 0;
+      lastBannerText = null;
       lastVoiceShown = null;
     }
 
@@ -1417,9 +1524,220 @@ export function createHudUI(container, worldData, callbacks) {
     ctx.restore();
   }
 
+  function updateHideMiniGame() {
+    if (!hidePanelEl || gameState.screen !== 'playing' || !gameState.isHiding || gameState.paused || gameState.activeModal || gameState.isCaughtScreen) {
+      return;
+    }
+
+    const bpm = Math.round(gameState.hideBpm);
+    const highAlert = bpm >= 140;
+    const warning = bpm >= 115 && bpm < 140;
+    const pulseScale = 1 + gameState.hideBeatPulse * (highAlert ? 0.28 : 0.18);
+
+    if (horrorEl) {
+      horrorEl.style.opacity = String(Math.min(0.95, gameState.horrorIntensity));
+    }
+
+    if (hideBpmValueEl) {
+      hideBpmValueEl.textContent = String(bpm);
+      hideBpmValueEl.className = highAlert
+        ? 'font-mono text-xl font-bold leading-none text-rose-400'
+        : warning
+        ? 'font-mono text-xl font-bold leading-none text-amber-300'
+        : 'font-mono text-xl font-bold leading-none text-emerald-300';
+    }
+
+    if (hideHeartWrapEl) {
+      hideHeartWrapEl.style.transform = `scale(${pulseScale.toFixed(3)})`;
+      hideHeartWrapEl.className = highAlert
+        ? 'flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/70 bg-rose-950/70 transition-transform duration-75'
+        : warning
+        ? 'flex h-9 w-9 items-center justify-center rounded-xl border border-amber-400/60 bg-amber-950/60 transition-transform duration-75'
+        : 'flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-950/50 transition-transform duration-75';
+    }
+
+    if (hideHeartSvgEl) {
+      hideHeartSvgEl.setAttribute(
+        'class',
+        highAlert
+          ? 'h-5 w-5 text-rose-400'
+          : warning
+          ? 'h-5 w-5 text-amber-300'
+          : 'h-5 w-5 text-emerald-400'
+      );
+    }
+
+    if (hidePanelEl) {
+      hidePanelEl.className = highAlert
+        ? 'absolute bottom-8 left-1/2 -translate-x-1/2 z-30 w-[320px] sm:w-[376px] max-w-[calc(100vw-24px)] rounded-2xl border border-rose-500/70 bg-slate-950/92 p-3.5 shadow-2xl pointer-events-auto'
+        : warning
+        ? 'absolute bottom-8 left-1/2 -translate-x-1/2 z-30 w-[320px] sm:w-[376px] max-w-[calc(100vw-24px)] rounded-2xl border border-amber-400/60 bg-slate-950/92 p-3.5 shadow-2xl pointer-events-auto'
+        : 'absolute bottom-8 left-1/2 -translate-x-1/2 z-30 w-[320px] sm:w-[376px] max-w-[calc(100vw-24px)] rounded-2xl border border-slate-700/90 bg-slate-950/92 p-3.5 shadow-2xl pointer-events-auto';
+    }
+
+    if (hideThreatLabelEl) {
+      const dist = gameState.nearestThreatDist ?? 999;
+      if (dist < 8) {
+        hideThreatLabelEl.textContent = 'Very close';
+        hideThreatLabelEl.className = 'mt-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-rose-400';
+      } else if (dist < 15) {
+        hideThreatLabelEl.textContent = 'Nearby';
+        hideThreatLabelEl.className = 'mt-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-300';
+      } else if (dist < 22) {
+        hideThreatLabelEl.textContent = 'Moving past';
+        hideThreatLabelEl.className = 'mt-0.5 font-mono text-[10px] uppercase tracking-wider text-sky-300';
+      } else {
+        hideThreatLabelEl.textContent = 'All quiet';
+        hideThreatLabelEl.className = 'mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-400';
+      }
+    }
+
+    if (hideFeedbackEl) {
+      hideFeedbackEl.textContent = gameState.hideFeedback || 'Space in the green zone';
+      hideFeedbackEl.className =
+        gameState.hideFeedbackTone === 'miss'
+          ? 'font-mono text-[11px] font-bold text-rose-400'
+          : 'font-mono text-[11px] font-semibold text-emerald-300';
+    }
+
+    if (hideTorchHintEl) {
+      hideTorchHintEl.classList.toggle('hidden', !(gameState.torchOn && gameState.battery > 0));
+    }
+
+    const zStart = Math.max(0, Math.min(1, gameState.hideZoneStart));
+    const zEnd = Math.max(zStart, Math.min(1, gameState.hideZoneEnd));
+    const cursor = Math.max(0, Math.min(1, gameState.hideCursor));
+    const inZone = cursor >= zStart - 0.03 && cursor <= zEnd + 0.03;
+
+    if (hideZoneEl) {
+      hideZoneEl.style.left = `${(zStart * 100).toFixed(2)}%`;
+      hideZoneEl.style.width = `${((zEnd - zStart) * 100).toFixed(2)}%`;
+      hideZoneEl.className = inZone
+        ? 'absolute top-0 bottom-0 rounded-sm border-x border-emerald-200 bg-emerald-400/55 shadow-[0_0_12px_rgba(52,211,153,0.7)]'
+        : 'absolute top-0 bottom-0 rounded-sm border-x border-emerald-300/75 bg-emerald-500/30';
+    }
+
+    if (hideCursorEl) {
+      hideCursorEl.style.left = `${(cursor * 100).toFixed(2)}%`;
+      hideCursorEl.className = inZone
+        ? 'absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-full bg-emerald-100 shadow-[0_0_12px_rgba(167,243,208,1)]'
+        : 'absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]';
+    }
+
+    if (hidePanicWrapEl && hidePanicBarEl && hidePanicPctEl) {
+      const showPanic = bpm >= 135 || gameState.hidePanic > 0.02;
+      hidePanicWrapEl.classList.toggle('hidden', !showPanic);
+      const pct = Math.round(Math.max(0, Math.min(1, gameState.hidePanic)) * 100);
+      hidePanicBarEl.style.width = `${pct}%`;
+      hidePanicPctEl.textContent = `${pct}%`;
+    }
+  }
+
+  function updateWorldPrompt(target, camera, elapsed = 0) {
+    if (
+      !worldPromptEl ||
+      !target ||
+      !camera ||
+      gameState.screen !== 'playing' ||
+      gameState.isHiding ||
+      gameState.paused ||
+      Boolean(gameState.activeModal) ||
+      gameState.isCaughtScreen
+    ) {
+      worldPromptEl?.classList.add('hidden');
+      if (
+        !target ||
+        gameState.screen !== 'playing' ||
+        gameState.isHiding ||
+        gameState.paused ||
+        Boolean(gameState.activeModal) ||
+        gameState.isCaughtScreen
+      ) {
+        interactPromptEl.classList.add('hidden');
+      }
+      return;
+    }
+
+    projectVec.copy(target.position).project(camera);
+    const inFront = projectVec.z >= -1 && projectVec.z <= 1;
+
+    if (!inFront) {
+      // Fallback bottom-center prompt when standing beside an object behind camera
+      worldPromptEl.classList.add('hidden');
+      if (gameState.interactPrompt) {
+        interactPromptEl.textContent = gameState.interactPrompt;
+        interactPromptEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    interactPromptEl.classList.add('hidden');
+    worldPromptEl.classList.remove('hidden');
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const rawX = (projectVec.x * 0.5 + 0.5) * w;
+    const rawY = (-projectVec.y * 0.5 + 0.5) * h;
+    const bob = Math.sin(elapsed * 4.5) * 3;
+    const px = Math.max(76, Math.min(w - 76, rawX));
+    const py = Math.max(88, Math.min(h - 92, rawY + bob));
+
+    worldPromptEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, -100%)`;
+
+    const sig = `${target.key}|${target.type}|${target.label}`;
+    if (sig !== lastWorldPromptSig) {
+      lastWorldPromptSig = sig;
+      if (worldPromptKeyEl) worldPromptKeyEl.textContent = target.key;
+      if (worldPromptLabelEl) worldPromptLabelEl.textContent = target.label;
+
+      const isAmber =
+        target.type === 'collectible' ||
+        target.type === 'keycard' ||
+        target.type === 'notice' ||
+        target.type === 'clock_secret';
+      const isEmerald =
+        target.type === 'bike' ||
+        target.type === 'charger' ||
+        target.type === 'power_bank';
+      const isTeal = target.type === 'npc';
+      const isRose = target.type === 'server_keypad' || target.type === 'fuse_box';
+
+      const borderClass = isTeal
+        ? 'border-teal-400/80'
+        : isEmerald
+        ? 'border-emerald-400/80'
+        : isAmber
+        ? 'border-amber-400/80'
+        : isRose
+        ? 'border-rose-400/80'
+        : 'border-sky-400/80';
+      const keyClass = isTeal
+        ? 'border-teal-200/80 bg-teal-400'
+        : isEmerald
+        ? 'border-emerald-200/80 bg-emerald-400'
+        : isAmber
+        ? 'border-amber-200/80 bg-amber-400'
+        : isRose
+        ? 'border-rose-200/80 bg-rose-400'
+        : 'border-sky-200/80 bg-sky-400';
+
+      if (worldPromptPillEl) {
+        worldPromptPillEl.className = `flex items-center gap-2 rounded-xl border ${borderClass} bg-slate-950/92 px-2.5 py-1.5 shadow-[0_6px_22px_rgba(2,6,23,0.85)] backdrop-blur-sm`;
+      }
+      if (worldPromptKeyEl) {
+        worldPromptKeyEl.className = `flex h-6 min-w-6 items-center justify-center rounded-md border ${keyClass} px-1.5 font-mono text-xs font-extrabold leading-none text-slate-950 shadow-sm`;
+      }
+      if (worldPromptCaretEl) {
+        worldPromptCaretEl.className = `mx-auto -mt-1 h-2 w-2 rotate-45 border-r border-b ${borderClass} bg-slate-950/92`;
+      }
+    }
+  }
+
   return {
     syncUI,
     setLoadingProgress,
     renderMinimap,
+    updateHideMiniGame,
+    updateWorldPrompt,
   };
 }

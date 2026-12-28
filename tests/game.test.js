@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { COLLECTIBLE_DEFS } from '../shared/gameData.js';
 import { openDatabase } from '../server/db/database.js';
@@ -132,6 +133,20 @@ test('saved game: create, read, update and delete', async (t) => {
   assert.equal((await player.put(`/runs/${runId}/save`, later)).status, 404);
 });
 
+test('a save keeps the floor, the used chargers and a battery charged above the start', async (t) => {
+  const app = await startTestApp(t);
+  const player = await registerPlayer(app, 'nadia');
+  const runId = await startRun(app, player, 100);
+  await solve(player, runId, 'lab_pc');
+  const upstairs = saveState({ position: [60, 4.6, -40], battery: 15, usedChargerIds: ['lib_gf', 'cafe_wall'] });
+
+  assert.equal((await player.put(`/runs/${runId}/save`, upstairs)).status, 204);
+  assert.deepEqual((await player.get('/save')).body.save.state, upstairs);
+  for (const bad of [{ battery: 15.1 }, { position: [60, 50, -40] }, { position: [60, -1, -40] }]) {
+    assert.equal((await player.put(`/runs/${runId}/save`, saveState(bad))).status, 400);
+  }
+});
+
 test('impossible or malformed saves are rejected', async (t) => {
   const app = await startTestApp(t);
   const player = await registerPlayer(app, 'aiman');
@@ -231,6 +246,47 @@ test("leaderboard shows each player's best escape, fastest first", async (t) => 
   const { entries } = (await app.client().get('/leaderboard')).body;
   assert.deepEqual(entries.map((e) => [e.playerName, e.escapeMinutes]), [['nurul', 90], ['aiman', 120]]);
   assert.equal('email' in entries[0], false);
+});
+
+test('a database with the old 10% battery rule is upgraded without losing anything', (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'campus-')), 'old.db');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
+  const schema = fs.readFileSync(new URL('../server/db/schema.sql', import.meta.url), 'utf8');
+  let db = new DatabaseSync(file);
+  db.exec(schema.replace('battery_left BETWEEN 0 AND 15', 'battery_left BETWEEN 0 AND 10'));
+  db.exec("INSERT INTO endings (id, title, is_escape) VALUES ('morning_light', 'Morning Light', 1)");
+  db.exec("INSERT INTO puzzles (id, title) VALUES ('lab_pc', 'PC')");
+  db.exec("INSERT INTO users (id, username, email, password_hash, created_at) VALUES (1, 'aiman', 'a@example.test', 'x', 0)");
+  db.exec("INSERT INTO runs VALUES (5, 1, 'finished', 'morning_light', 90, 8, 1, 42, 2), (6, 1, 'active', NULL, NULL, NULL, 3, 43, NULL)");
+  db.exec("INSERT INTO saved_games (run_id, state, updated_at) VALUES (6, '{}', 4)");
+  const before = db.prepare('SELECT * FROM runs ORDER BY id').all();
+  assert.throws(() => db.exec('UPDATE runs SET battery_left = 14.5 WHERE id = 5'), /CHECK/);
+  db.close();
+
+  for (let opened = 0; opened < 2; opened++) {
+    db = openDatabase(file);
+    if (opened === 0) assert.deepEqual(db.prepare('SELECT * FROM runs ORDER BY id').all(), before);
+    db.exec('UPDATE runs SET battery_left = 14.5 WHERE id = 5');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM saved_games').get().n, 1);
+    assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'idx_runs%'").get().n, 2);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE sql LIKE '%runs_old%'").get().n, 0);
+    db.close();
+  }
+  db = openDatabase(file);
+  db.exec('DELETE FROM users WHERE id = 1'); // the links between the tables still work
+  assert.equal(db.prepare('SELECT count(*) AS n FROM saved_games').get().n, 0);
+  db.close();
+});
+
+test('an ending with a battery charged above the start is recorded', async (t) => {
+  const app = await startTestApp(t);
+  const player = await registerPlayer(app, 'nadia');
+  const runId = await startRun(app, player, 200);
+  await solve(player, runId, 'lab_pc', 'fuse_box', 'server_keypad');
+  const res = await player.post(`/runs/${runId}/finish`, finishData({ batteryLeft: 15 }));
+  assert.equal(res.status, 200);
+  assert.equal(app.db.prepare('SELECT battery_left FROM runs WHERE id = ?').get(runId).battery_left, 15);
 });
 
 test('starting a new run replaces the old one', async (t) => {

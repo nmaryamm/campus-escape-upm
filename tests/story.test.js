@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { describePuzzles } from '../server/services/puzzleService.js';
+import { COLLECTIBLE_DEFS } from '../shared/gameData.js';
 import { STORY_SCENES, decideEnding } from '../shared/storyRules.js';
 import { DIALOGUES, getAftermath, getExitWarning, isSceneAvailable } from '../src/game/dialogues.js';
-import { finishData, registerPlayer, saveState, solve, startRun, startTestApp } from './helpers.js';
+import { NPC_DIALOGUES, TOTAL_STORY_CLUES, WORLD_NOTICES } from '../src/game/story.js';
+import { answersFor, finishData, registerPlayer, saveState, solve, startRun, startTestApp } from './helpers.js';
 
 const choose = (player, runId, sceneId, choiceId) =>
   player.post(`/runs/${runId}/choices`, { sceneId, choiceId });
@@ -136,4 +139,18 @@ test('the server decides the ending from its own record of the choices', async (
   await choose(player, second, 'aina_call', 'meet_fence');
   const rescued = await player.post(`/runs/${second}/finish`, finishData({ exit: 'back_fence', escapeMinutes: 185 }));
   assert.equal(rescued.body.endingId, 'morning_light');
+});
+
+test("Dr. Faizal's keypad hint matches the puzzle of every game", () => {
+  const hint = NPC_DIALOGUES.lecturer.topics.find((topic) => topic.id === 'lec_binary');
+  for (let seed = 1; seed <= 50; seed++) {
+    const puzzles = describePuzzles(seed);
+    const code = answersFor(puzzles).server_keypad;
+    assert.ok(hint.reply(puzzles).includes([...code].join('-')), `seed ${seed}`);
+  }
+});
+
+test('the clue total counts everything the player can find', () => {
+  const topics = Object.values(NPC_DIALOGUES).flatMap((npc) => npc.topics).filter((topic) => topic.clueId);
+  assert.equal(TOTAL_STORY_CLUES, COLLECTIBLE_DEFS.length + Object.keys(WORLD_NOTICES).length + topics.length);
 });

@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS runs (
   status         TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'finished', 'abandoned')),
   ending_id      TEXT REFERENCES endings(id),
   escape_minutes INTEGER CHECK (escape_minutes BETWEEN 0 AND 360),
-  battery_left   REAL CHECK (battery_left BETWEEN 0 AND 10),
+  battery_left   REAL CHECK (battery_left BETWEEN 0 AND 15),
   started_at     INTEGER NOT NULL,
   puzzle_seed    INTEGER NOT NULL DEFAULT 0, -- this run's random puzzles are worked out from it
   finished_at    INTEGER,

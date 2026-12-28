@@ -22,6 +22,15 @@ Each conversation can only be answered once per run. The text is in `src/game/di
 
 The Clock Tower has its own final choice. The ending screen lists what each choice led to.
 
+## Buildings, hiding and chargers
+
+- The Library and the Lecture Hall have two floors, and the Cafeteria and the Guardhouse can be entered too. Press E at a door.
+- Press E at a locker or booth to hide. Press Space when the marker is in the green zone to stay calm; if you panic, you burst out and make noise.
+- Each green wall charger gives +3% battery once. The battery can reach 15%.
+- Puan Rahmah (Library) and Dr. Faizal (Lecture Hall) answer questions. Their hints and the notes indoors count as story clues.
+
+The rooms are in `src/world/interiors.js`, the furniture and the two characters in `src/world/interiorProps.js`, and their text in `src/game/story.js`.
+
 ## Random puzzles
 
 Every new game gets its own lab password, fuse box wiring and Server Room code. The server picks a random seed, stores it in `runs.puzzle_seed`, and works out the puzzles from it, so a saved game keeps the same puzzles. The browser receives only the clues. The code is in `server/services/puzzleService.js`.

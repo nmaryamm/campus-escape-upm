@@ -897,3 +897,209 @@ export function createBuildingLabelTexture(title, subtitle = '', accentColor = '
 
   return finalizeTexture(canvas, { isColor: true, clamp: true });
 }
+
+export function createLectureSlideTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 288;
+  const ctx = canvas.getContext('2d');
+
+  // Crisp academic projection slide
+  const grad = ctx.createLinearGradient(0, 0, 512, 288);
+  grad.addColorStop(0, '#0b1930');
+  grad.addColorStop(1, '#102a4e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 288);
+
+  // Header accent strip
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(0, 0, 512, 10);
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillText('CS301 · DIGITAL LOGIC & ARCHIVES (OCT 1998)', 28, 42);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText('8-Bit Rack Address Encoding', 28, 86);
+
+  ctx.fillStyle = '#1e3a5f';
+  ctx.fillRect(28, 108, 456, 86);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(28, 108, 456, 86);
+
+  ctx.fillStyle = '#7dd3fc';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText('RACK A  =  10  →  1 0 1 0', 54, 144);
+  ctx.fillStyle = '#fde68a';
+  ctx.fillText('RACK B  =   5  →  0 1 0 1', 54, 178);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '15px monospace';
+  ctx.fillText('NOTE: Project Nocturne backup stored at Cafeteria.', 28, 228);
+  ctx.fillStyle = '#34d399';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('STATUS: ONLINE · DR. FAIZAL', 28, 260);
+
+  return finalizeTexture(canvas, { isColor: true, clamp: true });
+}
+
+export function createNoticeBoardTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const rand = seededRand(909);
+
+  // Cork board surface
+  ctx.fillStyle = '#8b5e3c';
+  ctx.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 650; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(60,35,18,0.28)' : 'rgba(180,130,86,0.22)';
+    ctx.fillRect(rand() * 512, rand() * 256, 3, 3);
+  }
+
+  // Pinned campus flyers
+  const flyers = [
+    { x: 24, y: 26, w: 120, h: 140, bg: '#fef08a', title: 'EXAM', sub: 'Week 14' },
+    { x: 162, y: 20, w: 140, h: 112, bg: '#e0f2fe', title: 'NOCTURNE', sub: 'FYP 1998' },
+    { x: 320, y: 28, w: 164, h: 142, bg: '#dcfce7', title: 'LIBRARY', sub: 'Open Till 12' },
+    { x: 160, y: 146, w: 146, h: 86, bg: '#ffe4e6', title: 'CURFEW', sub: 'Main Gate 6AM' },
+    { x: 28, y: 178, w: 112, h: 58, bg: '#f8fafc', title: 'LOST ID', sub: '#980417' },
+  ];
+  for (const f of flyers) {
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(f.x + 4, f.y + 4, f.w, f.h);
+    ctx.fillStyle = f.bg;
+    ctx.fillRect(f.x, f.y, f.w, f.h);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(f.title, f.x + 12, f.y + 30);
+    ctx.fillStyle = '#334155';
+    ctx.font = '13px monospace';
+    ctx.fillText(f.sub, f.x + 12, f.y + 52);
+    // Red pushpin
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(f.x + f.w / 2, f.y + 8, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return finalizeTexture(canvas, { isColor: true, clamp: true });
+}
+
+export function createVendingFrontTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Header sign
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(14, 14, 228, 66);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('COOL DRINKS', 128, 48);
+  ctx.font = 'bold 13px monospace';
+  ctx.fillStyle = '#bae6fd';
+  ctx.fillText('24H CAMPUS VENDING', 128, 69);
+  ctx.textAlign = 'left';
+
+  // Lit drink showcase glass
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(18, 96, 172, 272);
+  const colors = ['#ef4444', '#10b981', '#3b82f6', '#f59e0b', '#8b5cf6'];
+  for (let row = 0; row < 4; row++) {
+    const sy = 108 + row * 64;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(18, sy + 46, 172, 8);
+    for (let col = 0; col < 5; col++) {
+      ctx.fillStyle = colors[(row + col) % colors.length];
+      ctx.fillRect(28 + col * 32, sy + 8, 22, 38);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(32 + col * 32, sy + 12, 5, 28);
+    }
+  }
+
+  // Keypad panel
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(198, 96, 44, 272);
+  ctx.fillStyle = '#10b981';
+  ctx.fillRect(206, 114, 28, 16);
+  ctx.fillStyle = '#cbd5e1';
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 3; c++) {
+      ctx.fillRect(205 + c * 11, 144 + r * 16, 7, 10);
+    }
+  }
+
+  // Dispense chute
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(24, 398, 208, 86);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 398, 208, 86);
+
+  return finalizeTexture(canvas, { isColor: true, clamp: true });
+}
+
+export function createWallClockFaceTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(128, 128, 118, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 10;
+  ctx.stroke();
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let n = 1; n <= 12; n++) {
+    const a = (n / 12) * Math.PI * 2 - Math.PI / 2;
+    ctx.fillText(String(n), 128 + Math.cos(a) * 86, 128 + Math.sin(a) * 86);
+  }
+  ctx.fillStyle = '#64748b';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('UPM', 128, 174);
+
+  return finalizeTexture(canvas, { isColor: true, clamp: true });
+}
+
+export function createWalkwayTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const rand = seededRand(404);
+
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Clean concrete paving grid with gentle surface speckle
+  for (let y = 0; y < 256; y += 64) {
+    for (let x = 0; x < 256; x += 64) {
+      const shade = 104 + Math.floor((rand() - 0.5) * 16);
+      ctx.fillStyle = `rgb(${shade}, ${shade + 8}, ${shade + 18})`;
+      ctx.fillRect(x + 2, y + 2, 60, 60);
+    }
+  }
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.09)';
+    ctx.fillRect(rand() * 256, rand() * 256, 2, 2);
+  }
+
+  return finalizeTexture(canvas, { isColor: true, repeatX: 1, repeatY: 1 });
+}
+

@@ -119,7 +119,7 @@ export async function resumeStoryRun() {
 // ---------- Autosave ----------
 
 function captureState() {
-  const [x, , z] = getPlayerPosition();
+  const [x, y, z] = getPlayerPosition();
   return {
     minutesElapsed: Math.min(360, gameState.minutesElapsed),
     battery: gameState.battery,
@@ -128,12 +128,13 @@ function captureState() {
     hasKeycard: gameState.hasKeycard,
     voiceEventTriggered: gameState.voiceEventTriggered,
     collectibles: gameState.collectibles,
-    position: [x, 0, z],
+    position: [x, Math.max(0, y), z],
     checkpoint: gameState.checkpoint,
     triggeredSmsIds: gameState.triggeredSmsIds,
     triggeredZoneIds: gameState.triggeredZoneIds,
     triggeredPaIds: gameState.triggeredPaIds,
     discoveredClues: gameState.discoveredClues,
+    usedChargerIds: gameState.usedChargerIds,
   };
 }
 

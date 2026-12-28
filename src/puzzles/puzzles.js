@@ -8,6 +8,7 @@ import {
 } from '../game/state.js';
 import {
   CLOCK_TERMINAL_CHOICE,
+  NPC_DIALOGUES,
   PROLOGUE_SLIDES,
   RELIC_LORE,
   WORLD_NOTICES,
@@ -54,11 +55,32 @@ export function createPuzzleUI(container) {
   let keypadBusy = false;
 
   let prologueIndex = 0;
+  let activeNpcTopicId = null;
+  let lastRenderedKey = '';
+
+  function showCompletionToast(text) {
+    gameState.itemCallout = {
+      text,
+      nonce: Date.now() + Math.random(),
+    };
+  }
+
+  function finishPrologue() {
+    closeModal();
+    audio.playSmsChime();
+    queueSms(
+      'sms_intro',
+      'Unknown (1998)',
+      '12:00 AM — You have until dawn. Check Aina’s yellow note on Desk 4 and the Whiteboard.'
+    );
+  }
 
   function closeModal() {
     gameState.activeModal = null;
     gameState.activeLoreId = null;
     gameState.activeNoticeId = null;
+    gameState.activeNpcId = null;
+    activeNpcTopicId = null;
     notifyState();
   }
 
@@ -86,6 +108,9 @@ export function createPuzzleUI(container) {
     } else if (modalName === 'notice') {
       gameState.activeNoticeId = payload;
       if (payload) recordClue(`notice_${payload}`);
+    } else if (modalName === 'npc') {
+      gameState.activeNpcId = payload;
+      activeNpcTopicId = null;
     }
     gameState.activeModal = modalName;
     notifyState();
@@ -101,7 +126,7 @@ export function createPuzzleUI(container) {
             <h2 class="text-xl font-display font-bold text-slate-100">Whiteboard Notes</h2>
           </div>
           <button data-action="close" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
-            Close (Esc)
+            Close (E / Esc)
           </button>
         </div>
 
@@ -194,7 +219,7 @@ export function createPuzzleUI(container) {
       e.preventDefault();
       if (pcBusy) return;
       pcBusy = true;
-      render();
+      render(true);
       const res = await submitPuzzle('lab_pc', pcInput);
       pcBusy = false;
       if (res.correct) {
@@ -204,6 +229,7 @@ export function createPuzzleUI(container) {
         addItemToInventory('Lab Override Log');
         gameState.bannerMessage =
           'Lab door unlocked! Step outside and fix the Fuse Box to restore campus lights.';
+        showCompletionToast('Lab Door Unlocked!');
         closeModal();
         audio.playSmsChime();
         queueSms(
@@ -214,7 +240,7 @@ export function createPuzzleUI(container) {
       } else {
         audio.playFail();
         pcFeedback = { ok: false, text: res.message };
-        render();
+        render(true);
       }
     });
   }
@@ -340,7 +366,7 @@ export function createPuzzleUI(container) {
       selectedWire = null;
       fusePairs = {};
       fuseFeedback = null;
-      render();
+      render(true);
     });
 
     modalRoot.querySelectorAll('[data-wire]').forEach((btn) => {
@@ -349,7 +375,7 @@ export function createPuzzleUI(container) {
         audio.playTorchClick();
         selectedWire = selectedWire === wid ? null : wid;
         fuseFeedback = null;
-        render();
+        render(true);
       });
     });
 
@@ -365,14 +391,14 @@ export function createPuzzleUI(container) {
         fusePairs[selectedWire] = sid;
         selectedWire = null;
         fuseFeedback = null;
-        render();
+        render(true);
       });
     });
 
     modalRoot.querySelector('#fuse-submit-btn')?.addEventListener('click', async () => {
       if (fuseBusy || Object.keys(fusePairs).length < 4) return;
       fuseBusy = true;
-      render();
+      render(true);
       const payload = Object.entries(fusePairs).map(([wire, socket]) => ({ wire, socket }));
       const res = await submitPuzzle('fuse_box', payload);
       fuseBusy = false;
@@ -387,6 +413,7 @@ export function createPuzzleUI(container) {
         }
         gameState.bannerMessage =
           'Campus power restored! Grab the Old Floppy Disk at Cafeteria before entering the Server Room.';
+        showCompletionToast('Campus Power Restored!');
         closeModal();
         audio.playSmsChime();
         queueSms(
@@ -397,7 +424,7 @@ export function createPuzzleUI(container) {
       } else {
         audio.playFail();
         fuseFeedback = { ok: false, text: res.message };
-        render();
+        render(true);
       }
     });
   }
@@ -479,23 +506,23 @@ export function createPuzzleUI(container) {
         audio.playTorchClick();
         keypadBits += btn.getAttribute('data-bit');
         keypadFeedback = null;
-        render();
+        render(true);
       });
     });
     modalRoot.querySelector('#kp-back')?.addEventListener('click', () => {
       keypadBits = keypadBits.slice(0, -1);
       keypadFeedback = null;
-      render();
+      render(true);
     });
     modalRoot.querySelector('#kp-clear')?.addEventListener('click', () => {
       keypadBits = '';
       keypadFeedback = null;
-      render();
+      render(true);
     });
     modalRoot.querySelector('#kp-submit')?.addEventListener('click', async () => {
       if (keypadBusy || keypadBits.length < 8) return;
       keypadBusy = true;
-      render();
+      render(true);
       const res = await submitPuzzle('server_keypad', keypadBits);
       keypadBusy = false;
       if (res.correct) {
@@ -503,6 +530,7 @@ export function createPuzzleUI(container) {
         gameState.serverDoorUnlocked = true;
         gameState.bannerMessage =
           'Server Room unlocked! Step inside to pick up the Main Gate Keycard.';
+        showCompletionToast('Server Room Unsealed!');
         closeModal();
         audio.playSmsChime();
         queueSms(
@@ -513,7 +541,7 @@ export function createPuzzleUI(container) {
       } else {
         audio.playFail();
         keypadFeedback = { ok: false, text: res.message };
-        render();
+        render(true);
       }
     });
   }
@@ -559,28 +587,14 @@ export function createPuzzleUI(container) {
       </div>
     `;
 
-    modalRoot.querySelector('#prologue-skip')?.addEventListener('click', () => {
-      audio.playSmsChime();
-      closeModal();
-      queueSms(
-        'sms_intro',
-        'Unknown (1998)',
-        '12:00 AM — You have until dawn. Check Aina’s yellow note on Desk 4 and the Whiteboard.'
-      );
-    });
+    modalRoot.querySelector('#prologue-skip')?.addEventListener('click', finishPrologue);
     modalRoot.querySelector('#prologue-next')?.addEventListener('click', () => {
       audio.playTorchClick();
       if (isLast) {
-        closeModal();
-        audio.playSmsChime();
-        queueSms(
-          'sms_intro',
-          'Unknown (1998)',
-          '12:00 AM — You have until dawn. Check Aina’s yellow note on Desk 4 and the Whiteboard.'
-        );
+        finishPrologue();
       } else {
         prologueIndex += 1;
-        render();
+        render(true);
       }
     });
   }
@@ -617,7 +631,7 @@ export function createPuzzleUI(container) {
         </div>
 
         <button data-action="close" class="mt-5 w-full rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400">
-          Pocket Relic &amp; Continue (Esc)
+          Pocket Relic &amp; Continue (E / Esc)
         </button>
       </div>
     `;
@@ -648,11 +662,98 @@ export function createPuzzleUI(container) {
         <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-900 p-4">${paragraphs}</div>
 
         <button data-action="close" class="mt-5 w-full rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-sm font-semibold text-slate-100 hover:bg-slate-700">
-          Close Note (Esc)
+          Close Note (E / Esc)
         </button>
       </div>
     `;
     modalRoot.querySelector('[data-action="close"]')?.addEventListener('click', closeModal);
+  }
+
+  function renderNpcModal() {
+    const npc = NPC_DIALOGUES[gameState.activeNpcId];
+    if (!npc) {
+      closeModal();
+      return;
+    }
+
+    const activeTopic = npc.topics.find((t) => t.id === activeNpcTopicId) || null;
+    const reply = activeTopic?.reply ?? npc.greeting;
+    const speechText = typeof reply === 'function' ? reply(gameState.puzzles) : reply;
+
+    const topicButtons = npc.topics
+      .map((t) => {
+        const isActive = t.id === activeNpcTopicId;
+        const alreadyAsked = t.clueId && gameState.discoveredClues.includes(t.clueId);
+        return `
+          <button
+            data-npc-topic="${escapeHtml(t.id)}"
+            class="w-full flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-medium transition ${
+              isActive
+                ? 'border-teal-400 bg-teal-950/70 text-teal-100'
+                : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500 hover:bg-slate-800'
+            }"
+          >
+            <span>${escapeHtml(t.label)}</span>
+            ${
+              alreadyAsked
+                ? '<span class="shrink-0 font-mono text-[10px] uppercase tracking-wider text-teal-400">Noted</span>'
+                : '<span class="shrink-0 font-mono text-[10px] text-slate-500">Ask →</span>'
+            }
+          </button>
+        `;
+      })
+      .join('');
+
+    modalRoot.innerHTML = `
+      <div class="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-950 p-6 shadow-2xl">
+        <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3 mb-4">
+          <div>
+            <p class="font-mono text-[10px] font-bold uppercase tracking-widest" style="color:${escapeHtml(npc.accent)}">
+              ${escapeHtml(npc.role)}
+            </p>
+            <h2 class="mt-0.5 font-display text-2xl font-bold text-slate-100">${escapeHtml(npc.name)}</h2>
+          </div>
+          <button data-action="close" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
+            Close (E / Esc)
+          </button>
+        </div>
+
+        <div class="rounded-xl border border-slate-800 bg-slate-900 p-4 mb-4">
+          ${
+            activeTopic
+              ? `<div class="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">“${escapeHtml(activeTopic.label)}”</div>`
+              : ''
+          }
+          <p class="text-sm leading-relaxed text-slate-100">${escapeHtml(speechText)}</p>
+        </div>
+
+        <div class="space-y-2 mb-4">
+          <div class="font-mono text-[10px] uppercase tracking-widest text-slate-400 px-0.5">Ask About</div>
+          ${topicButtons}
+        </div>
+
+        <button data-action="close" class="w-full rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-sm font-semibold text-slate-100 hover:bg-slate-700">
+          Say Goodbye (E / Esc)
+        </button>
+      </div>
+    `;
+
+    modalRoot.querySelectorAll('[data-action="close"]').forEach((btn) => {
+      btn.addEventListener('click', closeModal);
+    });
+    modalRoot.querySelectorAll('[data-npc-topic]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const topicId = btn.getAttribute('data-npc-topic');
+        const topic = npc.topics.find((t) => t.id === topicId);
+        if (!topic) return;
+        audio.playTorchClick();
+        activeNpcTopicId = topic.id;
+        if (topic.clueId) {
+          recordClue(topic.clueId);
+        }
+        render(true);
+      });
+    });
   }
 
   function renderClockTerminalChoice() {
@@ -710,7 +811,7 @@ export function createPuzzleUI(container) {
     });
   }
 
-  function render() {
+  function render(force = false) {
     const m = gameState.activeModal;
     const isHandledModal =
       m === 'whiteboard' ||
@@ -720,14 +821,22 @@ export function createPuzzleUI(container) {
       m === 'prologue' ||
       m === 'lore' ||
       m === 'notice' ||
+      m === 'npc' ||
       m === 'clock_terminal';
 
     if (!isHandledModal || gameState.screen !== 'playing') {
-      modalRoot.classList.add('hidden');
-      modalRoot.classList.remove('flex');
-      modalRoot.innerHTML = '';
+      if (lastRenderedKey !== 'none') {
+        lastRenderedKey = 'none';
+        modalRoot.classList.add('hidden');
+        modalRoot.classList.remove('flex');
+        modalRoot.innerHTML = '';
+      }
       return;
     }
+
+    const modalKey = `${m}:${gameState.activeLoreId || ''}:${gameState.activeNoticeId || ''}:${gameState.activeNpcId || ''}:${activeNpcTopicId || ''}:${prologueIndex}`;
+    if (!force && modalKey === lastRenderedKey) return;
+    lastRenderedKey = modalKey;
 
     modalRoot.classList.remove('hidden');
     modalRoot.classList.add('flex');
@@ -739,8 +848,66 @@ export function createPuzzleUI(container) {
     else if (m === 'prologue') renderPrologue();
     else if (m === 'lore') renderLoreModal();
     else if (m === 'notice') renderNoticeModal();
+    else if (m === 'npc') renderNpcModal();
     else if (m === 'clock_terminal') renderClockTerminalChoice();
   }
+
+  // Instant keyboard shortcuts for passive viewers & prologue progression
+  window.addEventListener('keydown', (e) => {
+    if (gameState.screen !== 'playing' || gameState.paused || e.repeat) return;
+    const m = gameState.activeModal;
+    if (!m) return;
+
+    if (m === 'whiteboard' || m === 'lore' || m === 'notice') {
+      if (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeModal();
+      }
+    } else if (m === 'npc') {
+      if (e.code === 'KeyE') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeModal();
+      }
+    } else if (m === 'prologue') {
+      if (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        audio.playTorchClick();
+        if (prologueIndex >= PROLOGUE_SLIDES.length - 1) {
+          finishPrologue();
+        } else {
+          prologueIndex += 1;
+          render(true);
+        }
+      }
+    } else if (m === 'keypad') {
+      if (e.code === 'Digit0' || e.code === 'Numpad0') {
+        if (keypadBits.length < 8) {
+          audio.playTorchClick();
+          keypadBits += '0';
+          keypadFeedback = null;
+          render(true);
+        }
+      } else if (e.code === 'Digit1' || e.code === 'Numpad1') {
+        if (keypadBits.length < 8) {
+          audio.playTorchClick();
+          keypadBits += '1';
+          keypadFeedback = null;
+          render(true);
+        }
+      } else if (e.code === 'Backspace') {
+        e.preventDefault();
+        keypadBits = keypadBits.slice(0, -1);
+        keypadFeedback = null;
+        render(true);
+      } else if (e.code === 'Enter' && keypadBits.length === 8) {
+        e.preventDefault();
+        modalRoot.querySelector('#kp-submit')?.click();
+      }
+    }
+  });
 
   return {
     openModal,

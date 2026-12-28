@@ -108,6 +108,7 @@ export const saveState = (changes = {}) => ({
   triggeredZoneIds: [],
   triggeredPaIds: [],
   discoveredClues: [],
+  usedChargerIds: [],
   ...changes,
 });
 

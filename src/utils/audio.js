@@ -318,6 +318,50 @@ class AudioController {
     });
   }
 
+  playDoorToggle(opening = true) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Latch click
+    const latch = ctx.createOscillator();
+    const lGain = ctx.createGain();
+    latch.type = 'square';
+    latch.frequency.setValueAtTime(opening ? 480 : 320, now);
+    latch.frequency.exponentialRampToValueAtTime(opening ? 260 : 120, now + 0.045);
+    lGain.gain.setValueAtTime(this.scale(0.04), now);
+    lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    latch.connect(lGain);
+    lGain.connect(ctx.destination);
+    latch.start(now);
+    latch.stop(now + 0.06);
+
+    // Subtle wooden hinge creak / soft shut thud
+    const body = ctx.createOscillator();
+    const bGain = ctx.createGain();
+    body.type = opening ? 'sawtooth' : 'triangle';
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = opening ? 420 : 180;
+    filter.Q.value = opening ? 4.0 : 1.5;
+    if (opening) {
+      body.frequency.setValueAtTime(190, now + 0.04);
+      body.frequency.linearRampToValueAtTime(285, now + 0.24);
+      bGain.gain.setValueAtTime(0.001, now + 0.04);
+      bGain.gain.linearRampToValueAtTime(this.scale(0.035), now + 0.09);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    } else {
+      body.frequency.setValueAtTime(125, now + 0.05);
+      body.frequency.exponentialRampToValueAtTime(48, now + 0.16);
+      bGain.gain.setValueAtTime(this.scale(0.07), now + 0.05);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    }
+    body.connect(filter);
+    filter.connect(bGain);
+    bGain.connect(ctx.destination);
+    body.start(now + 0.04);
+    body.stop(now + 0.3);
+  }
+
   playGuardFootstep(distanceFactor) {
     if (distanceFactor <= 0.02) return;
     const ctx = this.getContext();
@@ -489,6 +533,68 @@ class AudioController {
       osc.start(now + offset);
       osc.stop(now + offset + 0.16);
     });
+  }
+
+  playBreathExhale() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const duration = 0.42;
+    const len = Math.floor(ctx.sampleRate * duration);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (1 - t * 0.45);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(640, now);
+    filter.frequency.exponentialRampToValueAtTime(290, now + duration);
+    filter.Q.value = 1.6;
+
+    const gain = ctx.createGain();
+    gain.gain.value = this.scale(0.075);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+  }
+
+  playBreathGasp() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const duration = 0.24;
+    const len = Math.floor(ctx.sampleRate * duration);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.pow(t, 0.35) * Math.sin(t * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(1180, now + duration);
+    filter.Q.value = 2.6;
+
+    const gain = ctx.createGain();
+    gain.gain.value = this.scale(0.11);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
   }
 
   playGuardAlertSting() {

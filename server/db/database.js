@@ -26,6 +26,27 @@ function upgradeOldDatabase(db) {
   if (!columns.includes('puzzle_seed')) {
     db.exec('ALTER TABLE runs ADD COLUMN puzzle_seed INTEGER NOT NULL DEFAULT 0');
   }
+  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'").get();
+  if (sql.includes('battery_left BETWEEN 0 AND 10')) rebuildRunsTable(db);
+}
+
+/** SQLite cannot change a CHECK rule, so the rows are copied into a new table with the current rules. */
+function rebuildRunsTable(db) {
+  const columns =
+    'id, user_id, status, ending_id, escape_minutes, battery_left, started_at, puzzle_seed, finished_at';
+  // Without these, renaming and dropping the old table would also change the tables that refer to it.
+  db.exec('PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON');
+  try {
+    transaction(db, () => {
+      db.exec('ALTER TABLE runs RENAME TO runs_old');
+      db.exec(SCHEMA);
+      db.exec(`INSERT INTO runs (${columns}) SELECT ${columns} FROM runs_old`);
+      db.exec('DROP TABLE runs_old');
+      db.exec(SCHEMA); // the indexes went with the old table
+    });
+  } finally {
+    db.exec('PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON');
+  }
 }
 
 /** Runs fn so that either every change in it is saved, or none of them are. */

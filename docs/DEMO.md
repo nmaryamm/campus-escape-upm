@@ -24,7 +24,7 @@ Each part lists what to **do**, what to **say**, and which rubric criteria it co
 4. Log in as `demo_story` and make the saved game for Part 3:
    - Play Story Mode and open the lab.
    - Press **T** when Aina calls, and ask her to look up 1998.
-   - Fix the fuse box, take the Old Floppy Disk outside the Cafeteria, unlock the Server Room and take the keycard.
+   - Fix the fuse box, take the Old Floppy Disk from the crates inside the Cafeteria, unlock the Server Room and take the keycard.
    - **Do not read the green terminal.** Turn the torch off with **F**.
    - Still inside the Server Room, press **Esc**, then **Save & Quit to Title**.
 5. Stop the server with **Ctrl + C**, then copy the folder `server/data` somewhere safe. Finishing the story uses up the saved game. After every rehearsal, stop the server, delete `server/data`, and put a fresh copy of your saved folder in its place.

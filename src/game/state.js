@@ -29,6 +29,20 @@ export const gameState = {
   stamina: 100, // 0..100
   exhausted: false,
   powerBankCollected: false,
+  usedChargerIds: [],
+  isHiding: false,
+  activeHideSpot: null,
+  hideBpm: 80,
+  hideCursor: 0.5,
+  hideZoneStart: 0.38,
+  hideZoneEnd: 0.62,
+  hidePanic: 0,
+  hideFeedback: null,
+  hideFeedbackTone: 'calm', // 'calm' | 'miss' | 'warn'
+  hideFeedbackNonce: 0,
+  hideBeatPulse: 0,
+  hideShakeNonce: 0,
+  nearestThreatDist: 999,
 
   // Camera & bicycle
   cameraMode: 'chase', // chase | first | overhead
@@ -104,6 +118,7 @@ export const gameState = {
   discoveredClues: [],
   activeLoreId: null,
   activeNoticeId: null,
+  activeNpcId: null,
   endingVariant: null, // null | 'submit' | 'purge'
   smsToast: null, // { id, sender, text, time, nonce }
   smsQueue: [],
@@ -140,6 +155,20 @@ export function resetRunState(mode = 'story') {
   gameState.stamina = 100;
   gameState.exhausted = false;
   gameState.powerBankCollected = false;
+  gameState.usedChargerIds = [];
+  gameState.isHiding = false;
+  gameState.activeHideSpot = null;
+  gameState.hideShakeNonce = 0;
+  gameState.hideBpm = 80;
+  gameState.hideCursor = 0.5;
+  gameState.hideZoneStart = 0.38;
+  gameState.hideZoneEnd = 0.62;
+  gameState.hidePanic = 0;
+  gameState.hideFeedback = null;
+  gameState.hideFeedbackTone = 'calm';
+  gameState.hideFeedbackNonce = 0;
+  gameState.hideBeatPulse = 0;
+  gameState.nearestThreatDist = 999;
   gameState.onBicycle = false;
   gameState.activeBikeId = null;
   gameState.inventory = ['Phone Torch'];
@@ -169,6 +198,7 @@ export function resetRunState(mode = 'story') {
   gameState.discoveredClues = [];
   gameState.activeLoreId = null;
   gameState.activeNoticeId = null;
+  gameState.activeNpcId = null;
   gameState.endingVariant = null;
   gameState.smsToast = null;
   gameState.smsQueue = [];
