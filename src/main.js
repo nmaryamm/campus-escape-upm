@@ -279,7 +279,11 @@ function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   const elapsed = clock.elapsedTime;
 
-  worldData.updateWorld(elapsed, camera);
+  worldData.updateWorld(
+    elapsed,
+    camera,
+    gameState.screen === 'playing' ? player.playerGroup.position : null
+  );
 
   if (gameState.screen === 'playing') {
     const activePlay =

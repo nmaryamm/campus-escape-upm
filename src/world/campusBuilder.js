@@ -30,6 +30,12 @@ import { batchStaticMeshes } from './staticBatch.js';
 import { createInteriorSystem } from './interiors.js';
 import { buildCampusLivingDetails } from './interiorProps.js';
 
+const ITEM_LABEL_RANGE = 5; // metres
+const PLACE_LABEL_RANGE = 45; // metres
+const PLACE_LABEL_WIDTH = 10; // labels at least this wide are building names
+const LABEL_FLOOR_RANGE = 2.8; // metres; hides item labels on another storey
+const LABEL_POP_SPEED = 7; // higher = faster pop-up
+
 /**
  * Builds the realistic 300m x 300m Campus Escape UPM tropical modern campus
  * with procedural PBR materials, swaying trees, rippling lake, bus stops,
@@ -273,17 +279,54 @@ export function buildCampusWorld(scene, renderer = null) {
     sprite.position.set(x, y, z);
     sprite.scale.set(scaleW, scaleH, 1);
     worldGroup.add(sprite);
-    worldLabels.push({ sprite, width: scaleW, height: scaleH });
+    const isPlace = scaleW >= PLACE_LABEL_WIDTH;
+    if (!isPlace) {
+      // Item labels sit close to walls, so draw them on top instead of being cut off
+      mat.depthTest = false;
+      sprite.renderOrder = 10;
+    }
+    sprite.visible = false;
+    worldLabels.push({ sprite, width: scaleW, height: scaleH, isPlace, shown: 0 });
     return sprite;
   }
 
-  // Shrinks labels as the camera gets close, so a sign never fills the screen.
-  function updateLabels(camera) {
-    for (const { sprite, width, height } of worldLabels) {
+  // Labels pop up when the player is near: every building name in range, but only the closest
+  // item. playerPos is null outside a game, where only building names are shown.
+  let lastLabelTime = 0;
+  function updateLabels(elapsed, camera, playerPos) {
+    const step = Math.min(0.05, elapsed - lastLabelTime) * LABEL_POP_SPEED;
+    lastLabelTime = elapsed;
+
+    const distanceTo = ({ sprite }) =>
+      Math.hypot(sprite.position.x - playerPos.x, sprite.position.z - playerPos.z);
+    let nearestItem = null;
+    if (playerPos) {
+      let nearestDist = ITEM_LABEL_RANGE;
+      for (const label of worldLabels) {
+        if (label.isPlace) continue;
+        if (Math.abs(label.sprite.position.y - (playerPos.y + 2)) > LABEL_FLOOR_RANGE) continue;
+        const dist = distanceTo(label);
+        if (dist < nearestDist) {
+          nearestDist = dist;
+          nearestItem = label;
+        }
+      }
+    }
+
+    for (const label of worldLabels) {
+      const { sprite, width, height, isPlace } = label;
+      const wanted = isPlace
+        ? !playerPos || distanceTo(label) < PLACE_LABEL_RANGE
+        : label === nearestItem;
+      label.shown = THREE.MathUtils.clamp(label.shown + (wanted ? step : -step), 0, 1);
+      sprite.visible = label.shown > 0;
+      if (!sprite.visible) continue;
+
+      // Shrinks labels as the camera gets close, so a sign never fills the screen.
       const dist = camera.position.distanceTo(sprite.position);
-      const k = Math.min(1, dist / (width * 3));
+      const k = Math.min(1, dist / (width * 3)) * (0.7 + 0.3 * label.shown);
       sprite.scale.set(width * k, height * k, 1);
-      sprite.material.opacity = THREE.MathUtils.smoothstep(dist, 1.5, 3);
+      sprite.material.opacity = label.shown * THREE.MathUtils.smoothstep(dist, 1.5, 3);
     }
   }
 
@@ -480,17 +523,13 @@ export function buildCampusWorld(scene, renderer = null) {
   addZebra(0, 70, 'x');
   addZebra(0, 128, 'x');
 
-  // Sidewalk paved walkways to buildings
+  // Paved aprons (the path to each building's door is in interiorProps.js)
   function addWalkway(w, d, x, z) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), pavingMat);
     m.position.set(x, 0.03, z);
     m.receiveShadow = true;
     worldGroup.add(m);
   }
-  addWalkway(4.2, 36, -42, -18);
-  addWalkway(4.2, 36, 52, -18);
-  addWalkway(4.2, 32, -58, 18);
-  addWalkway(4.2, 32, 50, 18);
   // Central Main Hall plaza apron
   addWalkway(38, 12, 0, -56);
 
@@ -1185,11 +1224,11 @@ export function buildCampusWorld(scene, renderer = null) {
   let lastElapsed = 0;
 
   // Per-frame world updates (doors, flickering lamps, power grid glow, water ripples, wind sway)
-  function updateWorld(elapsed, camera) {
+  function updateWorld(elapsed, camera, playerPos) {
     const dt = Math.min(0.05, Math.max(0.001, elapsed - lastElapsed));
     lastElapsed = elapsed;
 
-    updateLabels(camera);
+    updateLabels(elapsed, camera, playerPos);
 
     // A new game has a new code, so the whiteboard is written again
     if (boardPuzzles !== gameState.puzzles) {
