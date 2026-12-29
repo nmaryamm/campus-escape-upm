@@ -20,11 +20,34 @@ import { signIn, signOut, signUp, submitEnding } from '../services/session.js';
 import { audio } from '../utils/audio.js';
 import { escapeHtml } from '../utils/html.js';
 import { isAinaWaiting } from '../../shared/storyRules.js';
+import { GAME_LIMITS } from '../../shared/gameData.js';
 
 /** Removes keyboard keys such as "(E)" from a text, for players without a keyboard. */
 const withoutKeys = (text) => text.replace(/\s*\([A-Z]\)/g, '').replace(/, E\)/g, ')');
 
 const OBJECTIVE_SECONDS = 7; // how long a new objective stays open on a phone
+
+const BATTERY_SEGMENTS = 10; // each one is 1.5% of the 15% maximum
+const BATTERY_CRITICAL = 2; // at or below this the battery turns red and the screen edge glows
+
+/** "1h 48m to dawn" (6:00 AM ends the night). */
+function formatTimeToDawn(minutesElapsed) {
+  const left = Math.max(0, GAME_LIMITS.maxMinutes - Math.floor(minutesElapsed));
+  const h = Math.floor(left / 60);
+  const m = left % 60;
+  if (left === 0) return 'Dawn';
+  return `${h ? `${h}h ` : ''}${h && !m ? '' : `${m}m `}to dawn`;
+}
+
+/** Names that fit on the small map. The expanded map shows the full names. */
+const MINIMAP_SHORT_NAMES = {
+  'FCS Lab': 'FCS',
+  'Main Hall': 'Hall',
+  'Lecture Hall': 'Lecture',
+  Cafeteria: 'Cafe',
+  'Sports Field': 'Field',
+  'Main Gate': 'Gate',
+};
 
 /**
  * Full UI & HUD controller:
@@ -41,6 +64,9 @@ export function createHudUI(container, worldData, callbacks) {
   uiLayer.innerHTML = `
     <!-- Low battery / torch off darkness vignette -->
     <div id="darkness-vignette" class="fixed inset-0 pointer-events-none hidden" style="background: radial-gradient(circle at center, rgba(3,6,14,0.32) 0%, rgba(2,4,10,0.88) 72%);"></div>
+
+    <!-- Critical battery: the screen edge glows red (see .animate-battery-glow in index.css) -->
+    <div id="battery-glow" class="animate-battery-glow fixed inset-0 pointer-events-none hidden" style="box-shadow: inset 0 0 140px rgba(190,18,60,0.5);"></div>
 
     <!-- Horror proximity crimson vignette -->
     <div id="horror-vignette" class="fixed inset-0 pointer-events-none" style="opacity: 0; background: radial-gradient(circle at center, rgba(127,29,29,0) 48%, rgba(127,29,29,0.72) 100%);"></div>
@@ -79,29 +105,44 @@ export function createHudUI(container, worldData, callbacks) {
 
     <!-- In-Game Active HUD -->
     <div id="gameplay-hud" class="fixed inset-0 hidden pointer-events-none">
-      <!-- Top-Left Status Pills + Current Objective -->
-      <div id="hud-status" class="absolute top-[88px] sm:top-3 left-3 flex flex-col items-start gap-2 max-w-[330px] sm:max-w-md pointer-events-auto">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <div id="hud-clock-pill" class="rounded-full border border-slate-700 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs font-bold text-slate-100 shadow-lg">
-            12:00 AM
+      <!-- Top-Left: status card (clock, battery, stamina) and objective card -->
+      <div id="hud-status" class="absolute top-[88px] sm:top-3 left-3 flex w-[300px] max-w-[calc(100vw-24px)] flex-col items-stretch gap-2.5 pointer-events-auto">
+        <div id="hud-vitals" class="flex flex-col gap-2.5 rounded-2xl border border-slate-800 bg-slate-950/85 px-4 py-3.5 shadow-lg">
+          <div class="flex items-baseline justify-between gap-3">
+            <span id="hud-clock" class="font-mono text-[28px] font-bold leading-none text-slate-50">12:00 AM</span>
+            <span id="hud-dawn" class="text-xs text-slate-300">6h to dawn</span>
           </div>
-          <div id="hud-battery-pill" class="rounded-full border border-slate-700 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs font-semibold text-amber-300 shadow-lg">
-            🔋 10% · Torch ON
+          <div id="hud-battery" class="flex items-center gap-2.5 text-slate-100">
+            <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="19" rx="2"/><path d="M10 3V1.5h4V3"/></svg>
+            <div id="hud-battery-bar" class="grid flex-1 grid-cols-10 gap-[3px]" aria-hidden="true">
+              ${'<span class="block h-2.5 rounded-[2px] bg-slate-800"></span>'.repeat(BATTERY_SEGMENTS)}
+            </div>
+            <span id="hud-battery-text" class="min-w-[38px] text-right font-mono text-[13px] font-bold">10%</span>
           </div>
-          <div id="hud-stamina-pill" class="rounded-full border border-slate-700 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs font-semibold text-emerald-300 shadow-lg">
-            ⚡ 100%
+          <div id="hud-battery-status" class="flex items-center justify-between gap-3 text-xs text-slate-300">
+            <span id="hud-battery-torch">Torch on</span>
+            <span id="hud-battery-note"></span>
           </div>
-          <div id="hud-collectibles-pill" class="rounded-full border border-slate-700 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs font-semibold text-sky-300 shadow-lg">
-            🗂️ 0/5 Items
+          <div id="hud-stamina" class="flex items-center gap-2.5 text-emerald-400">
+            <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800" aria-hidden="true">
+              <div id="hud-stamina-fill" class="h-full rounded-full bg-current" style="width: 100%"></div>
+            </div>
+            <span id="hud-stamina-text" class="min-w-[64px] text-right text-xs text-slate-300">Rested</span>
           </div>
         </div>
-        <div id="hud-objective-card" class="max-w-[270px] sm:max-w-[295px] rounded-xl border border-sky-500/40 bg-slate-950/92 px-3 py-2 shadow-lg">
+        <div id="hud-objective-card" class="flex flex-col gap-2 rounded-2xl border border-slate-800 bg-slate-950/85 px-4 py-3.5 shadow-lg">
           <div class="flex items-center justify-between gap-3">
-            <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-400">Current Objective</span>
-            <button id="btn-objective-toggle" class="font-mono text-[10px] text-slate-400 hover:text-slate-200">Hide</button>
+            <span id="hud-objective-step" class="font-mono text-xs font-bold uppercase tracking-[0.08em] text-sky-300">Current objective</span>
+            <div class="flex items-center gap-3">
+              <div id="hud-objective-pips" class="flex gap-1" aria-hidden="true">
+                ${'<span class="block h-1 w-[18px] rounded-sm bg-slate-700"></span>'.repeat(5)}
+              </div>
+              <button id="btn-objective-toggle" class="font-mono text-[11px] text-slate-400 hover:text-slate-200">Hide</button>
+            </div>
           </div>
-          <p id="hud-objective-text" class="mt-0.5 text-xs leading-snug text-slate-100"></p>
-          <div id="hud-side-objectives" class="mt-1.5 space-y-1 border-t border-slate-800 pt-1.5 text-xs leading-snug text-amber-200"></div>
+          <p id="hud-objective-text" class="text-sm leading-snug text-slate-100"></p>
+          <div id="hud-side-objectives" class="space-y-1 border-t border-slate-800 pt-2 text-xs leading-snug text-amber-300"></div>
         </div>
         <button id="btn-answer-call" class="hidden rounded-xl border border-emerald-400 bg-emerald-950 px-3.5 py-2 text-left text-xs font-semibold text-emerald-100 shadow-lg hover:bg-emerald-900">
           📞 Aina is calling. Answer (T)
@@ -229,7 +270,7 @@ export function createHudUI(container, worldData, callbacks) {
             Expand
           </button>
         </div>
-        <canvas id="minimap-canvas" width="148" height="148" class="block rounded-lg border border-slate-800 bg-[#070d1d]"></canvas>
+        <canvas id="minimap-canvas" width="148" height="148" class="block h-[148px] w-[148px] rounded-lg border border-slate-800 bg-[#070d1d]"></canvas>
       </div>
 
       <!-- Mobile Touch Controls -->
@@ -269,10 +310,20 @@ export function createHudUI(container, worldData, callbacks) {
   const toastDesc = uiLayer.querySelector('#toast-desc');
 
   const gameplayHud = uiLayer.querySelector('#gameplay-hud');
-  const clockPill = uiLayer.querySelector('#hud-clock-pill');
-  const batteryPill = uiLayer.querySelector('#hud-battery-pill');
-  const staminaPill = uiLayer.querySelector('#hud-stamina-pill');
-  const collectiblesPill = uiLayer.querySelector('#hud-collectibles-pill');
+  const clockEl = uiLayer.querySelector('#hud-clock');
+  const dawnEl = uiLayer.querySelector('#hud-dawn');
+  const batteryEl = uiLayer.querySelector('#hud-battery');
+  const batterySegments = [...uiLayer.querySelectorAll('#hud-battery-bar > span')];
+  const batteryTextEl = uiLayer.querySelector('#hud-battery-text');
+  const batteryTorchEl = uiLayer.querySelector('#hud-battery-torch');
+  const batteryNoteEl = uiLayer.querySelector('#hud-battery-note');
+  const batteryGlowEl = uiLayer.querySelector('#battery-glow');
+  const staminaEl = uiLayer.querySelector('#hud-stamina');
+  const staminaFillEl = uiLayer.querySelector('#hud-stamina-fill');
+  const staminaTextEl = uiLayer.querySelector('#hud-stamina-text');
+  const objectiveStepEl = uiLayer.querySelector('#hud-objective-step');
+  const objectivePipsEl = uiLayer.querySelector('#hud-objective-pips');
+  const objectivePips = [...objectivePipsEl.children];
   const objectiveTextEl = uiLayer.querySelector('#hud-objective-text');
   const btnObjectiveToggle = uiLayer.querySelector('#btn-objective-toggle');
   const btnToggleMode = uiLayer.querySelector('#btn-toggle-mode');
@@ -328,6 +379,7 @@ export function createHudUI(container, worldData, callbacks) {
   let bannerTimeout = 0;
   let lastVoiceShown = null;
   let lastInventorySig = '';
+  let lastSideSig = null;
   let lastBannerText = null;
   let lastWorldPromptSig = '';
   const projectVec = new Vector3();
@@ -389,9 +441,9 @@ export function createHudUI(container, worldData, callbacks) {
     if (!forceMobileControls && e.target !== btnMinimapToggle) return;
     minimapExpanded = !minimapExpanded;
     minimapCard.classList.toggle('expanded', minimapExpanded);
-    const size = minimapExpanded ? 256 : 148;
-    minimapCanvas.width = size;
-    minimapCanvas.height = size;
+    // Only the size on screen changes here; renderMinimap matches the pixels to it.
+    for (const name of ['h-[148px]', 'w-[148px]']) minimapCanvas.classList.toggle(name, !minimapExpanded);
+    for (const name of ['h-[256px]', 'w-[256px]']) minimapCanvas.classList.toggle(name, minimapExpanded);
     btnMinimapToggle.textContent = minimapExpanded ? 'Collapse' : 'Expand';
   });
 
@@ -1238,67 +1290,84 @@ export function createHudUI(container, worldData, callbacks) {
     gameplayHud.classList.toggle('hidden', !isPlaying);
 
     if (isPlaying) {
-      const redClock = gameState.minutesElapsed >= 300; // 5:00 AM+
-      clockPill.textContent = formatClock(gameState.minutesElapsed);
-      clockPill.className = redClock
-        ? 'rounded-full border border-rose-500 bg-rose-950/90 px-3.5 py-1.5 font-mono text-xs font-bold text-rose-200 shadow-lg'
-        : 'rounded-full border border-slate-700 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs font-bold text-slate-100 shadow-lg';
-
-      const pct = Math.max(0, gameState.battery);
-      batteryPill.textContent = `🔋 ${Math.ceil(pct)}% · ${gameState.torchOn && pct > 0 ? 'Torch ON' : 'OFF'}`;
-      batteryPill.className =
-        pct <= 2
-          ? 'rounded-full border border-rose-500/70 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs font-semibold text-rose-300 shadow-lg'
-          : 'rounded-full border border-slate-700 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs font-semibold text-amber-300 shadow-lg';
-
-      if (staminaPill) {
-        const stam = Math.round(gameState.stamina);
-        staminaPill.textContent = gameState.exhausted ? `⚡ ${stam}% EXHAUSTED` : `⚡ ${stam}%`;
-        staminaPill.className = gameState.exhausted
-          ? 'rounded-full border border-rose-500/70 bg-rose-950/90 px-3 py-1.5 font-mono text-xs font-semibold text-rose-200 shadow-lg'
-          : stam < 30
-          ? 'rounded-full border border-amber-500/60 bg-slate-950/90 px-3 py-1.5 font-mono text-xs font-semibold text-amber-300 shadow-lg'
-          : 'rounded-full border border-slate-700 bg-slate-950/90 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-300 shadow-lg';
-      }
-
-      collectiblesPill.textContent = `🗂️ ${gameState.collectibles.length}/5 Items`;
-
       // The compact phone layout is the .touch-ui part of src/index.css
       const touch = forceMobileControls;
       uiLayer.classList.toggle('touch-ui', touch);
-      if (touch) {
-        batteryPill.textContent = `🔋 ${Math.ceil(pct)}%`;
-        collectiblesPill.textContent = `🗂️ ${gameState.collectibles.length}/5`;
-      }
+
+      // Clock, and how long is left until 6:00 AM (red from 5:00 AM)
+      const redClock = gameState.minutesElapsed >= 300;
+      clockEl.textContent = formatClock(gameState.minutesElapsed);
+      clockEl.classList.toggle('text-rose-300', redClock);
+      clockEl.classList.toggle('text-slate-50', !redClock);
+      dawnEl.textContent = formatTimeToDawn(gameState.minutesElapsed);
+      dawnEl.classList.toggle('text-rose-300', redClock);
+      dawnEl.classList.toggle('text-slate-300', !redClock);
+
+      // Battery: 10 segments of 1.5% each. Amber once it drops to the battery-saver
+      // line, red with a glowing screen edge when it is nearly dead.
+      const pct = Math.max(0, gameState.battery);
+      const critical = pct <= BATTERY_CRITICAL;
+      const low = pct <= GAME_LIMITS.batterySaverPercent;
+      const batteryColor = critical ? '#fb7185' : low ? '#fbbf24' : '#f1f5f9';
+      const filled = Math.min(BATTERY_SEGMENTS, Math.ceil(pct / (GAME_LIMITS.maxBattery / BATTERY_SEGMENTS)));
+      batterySegments.forEach((seg, i) => {
+        seg.style.backgroundColor = i < filled ? batteryColor : '';
+      });
+      batteryEl.style.color = batteryColor;
+      batteryTextEl.textContent = `${Math.ceil(pct)}%`;
+      batteryTextEl.classList.toggle('animate-battery-glow', critical && pct > 0);
+      batteryTorchEl.textContent = gameState.torchOn && pct > 0 ? 'Torch on' : 'Torch off';
+      batteryNoteEl.textContent = pct <= 0 ? 'Battery dead' : critical ? 'Low battery' : low ? 'Running low' : '';
+      batteryNoteEl.style.color = batteryColor;
+      batteryGlowEl.classList.toggle('hidden', !critical || pct <= 0); // at 0% the darkness takes over
+
+      // Stamina: a bar that empties while running, amber when low, red when exhausted
+      const stam = Math.max(0, Math.min(100, Math.round(gameState.stamina)));
+      staminaFillEl.style.width = `${stam}%`;
+      staminaEl.style.color = gameState.exhausted ? '#fb7185' : stam < 30 ? '#fbbf24' : '#34d399';
+      staminaTextEl.textContent = gameState.exhausted
+        ? 'Exhausted'
+        : gameState.isRunning
+        ? 'Sprinting'
+        : stam < 100
+        ? 'Recovering'
+        : 'Rested';
+
       btnGuide.textContent = touch ? '?' : '? Guide (H)';
       btnPause.textContent = touch ? 'Pause' : 'Pause (Esc)';
       answerCallBtn.textContent = touch ? '📞 Aina is calling. Tap to answer' : '📞 Aina is calling. Answer (T)';
 
-      if (objectiveTextEl) {
-        if (gameState.mode === 'freeroam') {
-          objectiveTextEl.textContent =
-            'Free Roam: All doors & gates are open! Ride bikes (B), inspect landmarks, or find all 5 golden 1998 items.';
-        } else if (!gameState.labDoorUnlocked) {
-          objectiveTextEl.textContent =
-            'Step 1/5: Read the Whiteboard (E) inside the Lab, then unlock the Instructor PC (E) to open the Lab door.';
-        } else if (!gameState.powerRestored) {
-          objectiveTextEl.textContent =
-            'Step 2/5: Walk East out the Lab door and match the 4 wires on the red Fuse Box (E) to restore power.';
-        } else if (!gameState.collectibles.includes('col_floppy_disk') && !gameState.hasKeycard) {
-          objectiveTextEl.textContent =
-            'Step 3/5: Enter the Cafeteria (South Door, E) to collect the Old Floppy Disk inside BEFORE the Server Room!';
-        } else if (!gameState.serverDoorUnlocked) {
-          objectiveTextEl.textContent =
-            'Step 4/5: Return to the FCS Server Room and solve the 8-bit Binary Keypad (E).';
-        } else if (!gameState.hasKeycard) {
-          objectiveTextEl.textContent =
-            'Step 4/5: Step into the Server Room and pick up the glowing Main Gate Keycard (E).';
-        } else {
-          objectiveTextEl.textContent = `Step 5/5: Escape via Main Gate (South, E) before 6:00 AM! Optional: Collect 5/5 items (${gameState.collectibles.length}/5) for Clock Tower.`;
-        }
+      // Objective: the step goes in the card's header and progress marks, the task below it
+      let step = 0;
+      let task;
+      if (gameState.mode === 'freeroam') {
+        task = 'All doors and gates are open! Ride bikes (B), inspect landmarks, or find all 5 golden 1998 items.';
+      } else if (!gameState.labDoorUnlocked) {
+        step = 1;
+        task = 'Read the Whiteboard (E) inside the Lab, then unlock the Instructor PC (E) to open the Lab door.';
+      } else if (!gameState.powerRestored) {
+        step = 2;
+        task = 'Walk East out the Lab door and match the 4 wires on the red Fuse Box (E) to restore power.';
+      } else if (!gameState.collectibles.includes('col_floppy_disk') && !gameState.hasKeycard) {
+        step = 3;
+        task = 'Enter the Cafeteria (South Door, E) to collect the Old Floppy Disk inside before the Server Room.';
+      } else if (!gameState.serverDoorUnlocked) {
+        step = 4;
+        task = 'Return to the FCS Server Room and solve the 8-bit Binary Keypad (E).';
+      } else if (!gameState.hasKeycard) {
+        step = 4;
+        task = 'Step into the Server Room and pick up the glowing Main Gate Keycard (E).';
+      } else {
+        step = 5;
+        task = 'Escape via the Main Gate (South, E) before 6:00 AM!';
       }
-
-      if (touch) objectiveTextEl.textContent = withoutKeys(objectiveTextEl.textContent);
+      objectiveStepEl.textContent = step ? `Step ${step} of 5` : 'Free roam';
+      objectivePipsEl.classList.toggle('hidden', !step);
+      objectivePips.forEach((pip, i) => {
+        // done: bright, current: lighter, still to come: grey
+        pip.style.backgroundColor = i < step - 1 ? '#38bdf8' : i === step - 1 ? '#7dd3fc' : '';
+      });
+      objectiveTextEl.textContent = touch ? withoutKeys(task) : task;
       if (objectiveTextEl.textContent !== lastObjective) {
         lastObjective = objectiveTextEl.textContent;
         setObjectiveCollapsed(false);
@@ -1311,8 +1380,16 @@ export function createHudUI(container, worldData, callbacks) {
       }
 
       const sideText = getSideObjectives(gameState);
+      // The 1998 items count lives here now. Daniel's promise already counts them.
+      if (gameState.choices?.daniel_terminal !== 'promise') {
+        sideText.push(`Optional: ${gameState.collectibles.length} of 5 golden 1998 items found`);
+      }
       sideObjectivesEl.classList.toggle('hidden', sideText.length === 0 || objectiveTextEl.classList.contains('hidden'));
-      sideObjectivesEl.innerHTML = sideText.map((line) => `<p>${escapeHtml(line)}</p>`).join('');
+      const sideSig = sideText.join('\n');
+      if (sideSig !== lastSideSig) {
+        lastSideSig = sideSig;
+        sideObjectivesEl.innerHTML = sideText.map((line) => `<p>${escapeHtml(line)}</p>`).join('');
+      }
       answerCallBtn.classList.toggle('hidden', Boolean(gameState.activeModal) || !isSceneAvailable('aina_call', gameState));
 
       btnToggleMode.textContent = gameState.mode === 'story' ? 'Story Mode' : 'Free Roam';
@@ -1511,8 +1588,20 @@ export function createHudUI(container, worldData, callbacks) {
     const ctx = minimapCanvas.getContext('2d');
     if (!ctx) return;
 
-    const w = minimapCanvas.width;
-    const h = minimapCanvas.height;
+    // Draw at the screen's real resolution, so the map stays sharp on high-density screens.
+    // w and h are the size on screen, which index.css changes on phones.
+    const w = minimapCanvas.clientWidth;
+    const h = minimapCanvas.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const pixelW = Math.round(w * dpr);
+    const pixelH = Math.round(h * dpr);
+    if (minimapCanvas.width !== pixelW || minimapCanvas.height !== pixelH) {
+      minimapCanvas.width = pixelW;
+      minimapCanvas.height = pixelH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
     const scale = w / 300; // 300m campus mapped to canvas size
     const toX = (wx) => (wx + 150) * scale;
     const toY = (wz) => (wz + 150) * scale;
@@ -1538,14 +1627,30 @@ export function createHudUI(container, worldData, callbacks) {
         Math.max(3, b.d * scale)
       );
       ctx.globalAlpha = 1;
-
-      if (forceMobileControls && !minimapExpanded) continue; // too small to read
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = minimapExpanded ? 'bold 9px monospace' : 'bold 7px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(b.name, toX(b.x), toY(b.z - b.d / 2) - 3);
     }
-    ctx.textAlign = 'left';
+
+    // Building names: short ones on the small map, full ones when it is expanded.
+    // Drawn after every building, with a dark outline, so no rectangle covers a name.
+    const labelled = minimapExpanded || !forceMobileControls; // the small phone radar is too small
+    if (labelled) {
+      ctx.font = `700 ${minimapExpanded ? 11 : 10}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#070d1d';
+      ctx.fillStyle = '#f1f5f9';
+      for (const b of worldData.buildingsMeta) {
+        const label = minimapExpanded ? b.name : MINIMAP_SHORT_NAMES[b.name] ?? b.name;
+        // Big areas such as the Sports Field get their name inside, the rest above.
+        const inside = b.d * scale > 20;
+        ctx.textBaseline = inside ? 'middle' : 'alphabetic';
+        const y = inside ? toY(b.z) : toY(b.z - b.d / 2) - 3;
+        ctx.strokeText(label, toX(b.x), y);
+        ctx.fillText(label, toX(b.x), y);
+      }
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+    }
 
     // Collectibles
     for (const c of COLLECTIBLE_DEFS) {

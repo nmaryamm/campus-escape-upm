@@ -28,6 +28,7 @@ export const gameState = {
   torchOn: true,
   stamina: 100, // 0..100
   exhausted: false,
+  isRunning: false, // set by the player each frame
   powerBankCollected: false,
   usedChargerIds: [],
   isHiding: false,
@@ -154,6 +155,7 @@ export function resetRunState(mode = 'story') {
   gameState.torchOn = true;
   gameState.stamina = 100;
   gameState.exhausted = false;
+  gameState.isRunning = false;
   gameState.powerBankCollected = false;
   gameState.usedChargerIds = [];
   gameState.isHiding = false;
