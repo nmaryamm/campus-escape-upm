@@ -10,18 +10,23 @@ Rules and steps for the four of us, so nobody overwrites anybody's work.
 | Branch | Who | What |
 |---|---|---|
 | `main` | Nobody pushes here directly | The stable, tested game. Changes arrive only through Pull Requests. |
-| `story-engine` | Member A | Story, game engine, clock, battery, inventory, endings, achievements |
-| `minigames` | Member B | The puzzles |
-| `frontend-ui` | Member C | Screens, HUD, menus, 3D campus, sound, phone layout |
-| `backend-database` | Member D | Server, database (Drizzle ORM), security, admin panel |
+| `story-engine` | Member A (teyrayaoyao) | Story, game engine, clock, battery, inventory, endings, achievements |
+| `minigames` | Member B (NuradibahMohdSaid) | The puzzles |
+| `frontend-ui` | Member C (umaiirahsyamina) | Screens, HUD, menus, 3D campus, sound, phone layout |
+| `backend-database` | Member D (nmaryamm) | Server, database (Drizzle ORM), security, admin panel |
 
 For a bigger separate task you may make a short branch from your own, such as `minigames-memory-game`. Delete it after it is merged.
 
 ## 2. Who owns what
 
-Write your names here: **A:** ______ · **B:** ______ · **C:** ______ · **D:** ______
+| Member | GitHub username | Branch |
+|---|---|---|
+| A (maintainer) | teyrayaoyao | `story-engine` |
+| B | NuradibahMohdSaid | `minigames` |
+| C | umaiirahsyamina | `frontend-ui` |
+| D | nmaryamm | `backend-database` |
 
-Member A is the maintainer: A merges approved Pull Requests into `main`.
+Member A (teyrayaoyao) is the maintainer: A merges approved Pull Requests into `main`.
 
 | Folder / file | Owner | What is in it |
 |---|---|---|
