@@ -37,14 +37,14 @@ Every new game gets its own lab password, fuse box wiring and Server Room code. 
 
 ## Run the game
 
-You need [Node.js](https://nodejs.org) 22.13 or newer. No separate database program is needed.
+You need [Node.js](https://nodejs.org) 22.13 or newer. No database account is needed to run it on your laptop.
 
 ```
 npm install
 npm run dev
 ```
 
-Then open http://localhost:3000. The database file is created automatically at `server/data/campus.db`.
+Then open http://localhost:3000. A local PostgreSQL database (PGlite) is created automatically in `server/data/pglite`. The hosted game uses Supabase instead: see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 | Command | What it does |
 |---|---|
@@ -54,21 +54,24 @@ Then open http://localhost:3000. The database file is created automatically at `
 | `npm run make-admin -- someone@example.com` | Makes a registered player an admin. Admins then open the admin panel at http://localhost:3000/admin.html (or Login → Open Admin Panel) |
 | `npm run show-db` | Prints the stored accounts and latest runs |
 | `npm run db:studio` | Opens Drizzle Studio, a visual browser for the database tables |
+
+`make-admin`, `show-db` and `db:studio` open the same database as the game. For the **local** database, stop the game first (**Ctrl + C**): only one program at a time may open that folder, and the scripts will tell you if it is still open. With Supabase (`DATABASE_URL` in `.env`) they work while the game runs.
 | `npm run db:generate` | After changing `server/db/schema.js`, writes a new migration file. The server applies it at the next start |
 
-To change the port or the session timeout, copy `.env.example` to `.env` and edit it.
+To change the port, the database or the session timeout, copy `.env.example` to `.env` and edit it.
 
 ## Technology
 
 - **Frontend:** HTML, Tailwind CSS, JavaScript, Three.js, built with Vite
 - **Backend:** Node.js and Express
-- **Database:** SQLite, through the **Drizzle ORM** (tables are defined as models in `server/db/schema.js`; migrations are made with `drizzle-kit`)
+- **Database:** PostgreSQL, through the **Drizzle ORM** (tables are defined as models in `server/db/schema.js`; migrations are made with `drizzle-kit`). Online it runs on **Supabase**; on laptops and in the tests it runs in **PGlite**
+- **Hosting:** the Express server on Render, the database on Supabase ([docs/DEPLOY.md](docs/DEPLOY.md))
 
 ## Architecture
 
 To present the project, follow the [demo script](docs/DEMO.md).
 
-![Browser, Express server and SQLite database](docs/architecture.png)
+![Browser, Express server and PostgreSQL database](docs/architecture.png)
 
 ## Folders
 

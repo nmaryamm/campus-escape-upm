@@ -14,6 +14,7 @@ export function createApp({ db, config }) {
   const auth = createAuthService(db, config);
   const app = express();
   app.disable('x-powered-by');
+  if (config.trustProxy) app.set('trust proxy', config.trustProxy);
   app.use(securityHeaders());
 
   const api = express.Router();

@@ -22,6 +22,9 @@ const newPassword = z
   });
 const role = z.enum(['player', 'admin'], 'Role must be player or admin.');
 
+// PostgreSQL's integer column holds up to 2,147,483,647, so larger ids are rejected here, not by the database.
+const MAX_ID = 2_147_483_647;
+
 const idList = (max) => z.array(z.string().regex(/^[a-z0-9_]{1,40}$/i)).max(max);
 const collectibleIds = z
   .array(z.enum(COLLECTIBLE_DEFS.map((c) => c.id)))
@@ -39,12 +42,12 @@ export const schemas = {
     password: z.string('Please enter your password.').min(1, 'Please enter your password.').max(200),
   }),
 
-  id: z.object({ id: z.coerce.number().int().positive() }),
+  id: z.object({ id: z.coerce.number().int().positive().max(MAX_ID) }),
   puzzleId: z.object({ puzzleId: z.enum(PUZZLE_DEFS.map((p) => p.id), 'Unknown puzzle.') }),
   // A recorded game uses the seed stored with its run. Guests send theirs.
   puzzleAttempt: z
     .object({
-      runId: z.number().int().positive().nullish(),
+      runId: z.number().int().positive().max(MAX_ID).nullish(),
       seed: z.number().int().min(0).max(MAX_SEED).nullish(),
       answer: z.union([
         z.string().max(40),

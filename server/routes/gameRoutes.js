@@ -14,36 +14,36 @@ export function gameRoutes(game, config) {
   });
 
   // Open to guests
-  router.get('/leaderboard', (_req, res) => res.json({ entries: game.getLeaderboard() }));
+  router.get('/leaderboard', async (_req, res) => res.json({ entries: await game.getLeaderboard() }));
   router.post('/puzzles', (_req, res) => res.status(201).json({ puzzles: game.createGuestPuzzles() }));
-  router.post('/puzzles/:puzzleId/attempts', puzzleLimit, (req, res) => {
+  router.post('/puzzles/:puzzleId/attempts', puzzleLimit, async (req, res) => {
     const { puzzleId } = validate(schemas.puzzleId, req.params);
-    res.json(game.attemptPuzzle(req.user, puzzleId, validate(schemas.puzzleAttempt, req.body)));
+    res.json(await game.attemptPuzzle(req.user, puzzleId, validate(schemas.puzzleAttempt, req.body)));
   });
 
   // Signed-in players only
-  router.get('/progress', requireLogin, (req, res) => res.json(game.getProgress(req.user.id)));
+  router.get('/progress', requireLogin, async (req, res) => res.json(await game.getProgress(req.user.id)));
 
-  router.post('/runs', requireLogin, (req, res) => {
-    res.status(201).json(game.startRun(req.user.id));
+  router.post('/runs', requireLogin, async (req, res) => {
+    res.status(201).json(await game.startRun(req.user.id));
   });
-  router.put('/runs/:id/save', requireLogin, (req, res) => {
+  router.put('/runs/:id/save', requireLogin, async (req, res) => {
     const { id } = validate(schemas.id, req.params);
-    game.writeSave(req.user.id, id, validate(schemas.savedState, req.body));
+    await game.writeSave(req.user.id, id, validate(schemas.savedState, req.body));
     res.status(204).end();
   });
-  router.post('/runs/:id/choices', requireLogin, (req, res) => {
+  router.post('/runs/:id/choices', requireLogin, async (req, res) => {
     const { id } = validate(schemas.id, req.params);
-    res.json(game.recordChoice(req.user.id, id, validate(schemas.storyChoice, req.body)));
+    res.json(await game.recordChoice(req.user.id, id, validate(schemas.storyChoice, req.body)));
   });
-  router.post('/runs/:id/finish', requireLogin, (req, res) => {
+  router.post('/runs/:id/finish', requireLogin, async (req, res) => {
     const { id } = validate(schemas.id, req.params);
-    res.json(game.finishRun(req.user.id, id, validate(schemas.finishRun, req.body)));
+    res.json(await game.finishRun(req.user.id, id, validate(schemas.finishRun, req.body)));
   });
 
-  router.get('/save', requireLogin, (req, res) => res.json({ save: game.getSave(req.user.id) }));
-  router.delete('/save', requireLogin, (req, res) => {
-    game.deleteSave(req.user.id);
+  router.get('/save', requireLogin, async (req, res) => res.json({ save: await game.getSave(req.user.id) }));
+  router.delete('/save', requireLogin, async (req, res) => {
+    await game.deleteSave(req.user.id);
     res.status(204).end();
   });
 

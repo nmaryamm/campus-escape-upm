@@ -1,5 +1,5 @@
 import { createApp } from '../server/app.js';
-import { openDatabase } from '../server/db/database.js';
+import { cloneDatabase, closeDatabase, openDatabase } from '../server/db/database.js';
 
 const TEST_CONFIG = {
   sessionIdleMs: 30 * 60_000,
@@ -8,20 +8,26 @@ const TEST_CONFIG = {
   limits: { failedLogins: 100, registrations: 100, puzzleAttempts: 100, requests: 1000 },
 };
 
+// One migrated in-memory PostgreSQL (PGlite) per test file. Each test gets its own empty copy,
+// which is much faster than running the migrations again.
+let template;
+
 /** Starts the real app on a free port with an empty in-memory database. */
 export async function startTestApp(t, overrides = {}) {
   const config = { ...TEST_CONFIG, ...overrides, limits: { ...TEST_CONFIG.limits, ...overrides.limits } };
-  const orm = openDatabase(':memory:');
+  template ??= openDatabase();
+  const orm = await cloneDatabase(await template);
   const server = createApp({ db: orm, config }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
-  t.after(() => {
+  t.after(async () => {
     server.closeAllConnections();
     server.close();
-    orm.$client.close();
+    await closeDatabase(orm);
   });
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  // `db` is the raw SQLite connection, so tests can check rows with plain SQL.
-  return { db: orm.$client, base, client: () => createClient(base) };
+  // Plain SQL, so tests can check rows directly: await app.one('SELECT ... WHERE id = $1', id)
+  const sql = async (query, ...params) => (await orm.$client.query(query, params)).rows;
+  return { orm, sql, one: async (query, ...params) => (await sql(query, ...params))[0], base, client: () => createClient(base) };
 }
 
 /** A tiny browser: it remembers the session cookie between requests. */
@@ -75,7 +81,7 @@ export async function registerPlayer(app, username) {
 /** Starts a run and pretends it began `seconds` ago, so tests need not wait. */
 export async function startRun(app, player, seconds = 400) {
   const { body } = await player.post('/runs');
-  app.db.prepare('UPDATE runs SET started_at = ? WHERE id = ?').run(Date.now() - seconds * 1000, body.runId);
+  await app.sql('UPDATE runs SET started_at = $1 WHERE id = $2', Date.now() - seconds * 1000, body.runId);
   player.puzzles[body.runId] = body.puzzles;
   return body.runId;
 }
