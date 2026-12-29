@@ -112,7 +112,8 @@ If Pak Mat stops you on the way, answer him. It makes a good extra moment and do
 | Do | Say |
 |---|---|
 | While logged in as `demo_story`, open http://localhost:3000/admin.html. | "A normal player is refused. The page asks the server, and the server checks the role on every admin request." |
-| Go back, log in as `demo_admin`, open **Login → Open Admin Panel**. | "An admin sees every account. Passwords are not sent, not even the hashes. Here I can make a player an admin, disable an account, which logs them out at once, and delete a fake score from the leaderboard." |
+| Go back, log in as `demo_admin`, open **Login → Open Admin Panel**. | "This is full CRUD on the users table. An admin sees every account; passwords are not sent, not even the hashes." |
+| Create `demo_extra` with the form, Edit its username, then Delete it. | "Create hashes the password with bcrypt, like registration. Update is an UPDATE statement. Delete also removes the player's runs, saved game and badges, because the foreign keys use ON DELETE CASCADE." |
 | In the second terminal, run `npm test`. | "We have automated tests for accounts, security, saved games, scores and the story rules." |
 
 **Finish with:** "That is Campus Escape UPM. Thank you. We are happy to take questions."
@@ -120,7 +121,7 @@ If Pak Mat stops you on the way, answer him. It makes a good extra moment and do
 ## Questions you may get
 
 **How do you stop SQL injection?**
-Every query is a prepared statement, so the input is always treated as data and never as part of the SQL. We have a test that tries it.
+We use the Drizzle ORM, so we never build SQL from text. The ORM always sends values as parameters, so the input is treated as data and never as part of the SQL. We have a test that tries it.
 
 **How do you stop XSS?**
 Player text is encoded before it is shown, and a Content-Security-Policy stops scripts that are not ours.
@@ -136,6 +137,9 @@ The server picks a random number for each new game and stores it with the run. I
 
 **Why SQLite?**
 It needs no separate database program, so the project runs on any laptop with Node.js. It still gives us foreign keys, constraints and transactions.
+
+**Why an ORM, and which one?**
+Drizzle ORM. The tables are JavaScript models in `server/db/schema.js`, the queries are ORM calls instead of SQL strings, and drizzle-kit writes the migrations. It reads almost like SQL, so we still understand what each query does. Run `npm run db:studio` to show the tables visually.
 
 **What did you use AI for?**
 Answer this one honestly, following your lecturer's rules. The idea started in Google AI Studio, and AI also helped with the code. Be ready to explain the parts each of you worked on.

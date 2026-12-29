@@ -40,9 +40,13 @@ export const fetchProgress = () => request('GET', '/progress');
 export const fetchLeaderboard = async () => (await request('GET', '/leaderboard')).entries;
 
 // Admin panel (the server refuses these unless the user is an admin)
+// Accounts: Create, Read, Update, Delete
+export const createUser = async (details) => (await request('POST', '/admin/users', details)).user;
 export const fetchAdminUsers = async () => (await request('GET', '/admin/users')).users;
-/** changes is { role: 'player' | 'admin' } or { isActive: true | false }. */
+/** changes can hold username, email, role ('player' | 'admin') and isActive (true | false). */
 export const updateUser = (userId, changes) => request('PATCH', `/admin/users/${userId}`, changes);
+/** Also deletes the player's runs, saved game and badges (ON DELETE CASCADE). */
+export const deleteUser = (userId) => request('DELETE', `/admin/users/${userId}`);
 /** Removes a finished run, which takes its score off the leaderboard. */
 export const deleteScore = (runId) => request('DELETE', `/admin/runs/${runId}`);
 

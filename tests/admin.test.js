@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PASSWORD, finishData, registerPlayer, solve, startRun, startTestApp } from './helpers.js';
+import { PASSWORD, finishData, registerPlayer, saveState, solve, startRun, startTestApp } from './helpers.js';
 
 async function registerAdmin(app) {
   const admin = await registerPlayer(app, 'boss');
@@ -53,4 +53,79 @@ test('admin can remove a leaderboard score', async (t) => {
   assert.equal((await admin.del(`/admin/runs/${runId}`)).status, 204);
   assert.equal((await admin.get('/leaderboard')).body.entries.length, 0);
   assert.equal((await admin.del(`/admin/runs/${runId}`)).status, 404);
+});
+
+test('admin creates an account with a hashed password, and players cannot', async (t) => {
+  const app = await startTestApp(t);
+  const admin = await registerAdmin(app);
+  const player = await registerPlayer(app, 'aiman');
+  const details = { username: 'siti', email: 'siti@example.test', password: PASSWORD, role: 'admin' };
+
+  assert.equal((await player.post('/admin/users', details)).status, 403);
+  const res = await admin.post('/admin/users', details);
+  assert.equal(res.status, 201);
+  assert.equal(res.body.user.role, 'admin');
+  assert.equal('password_hash' in res.body.user, false);
+
+  const row = app.db.prepare('SELECT password_hash FROM users WHERE username = ?').get('siti');
+  assert.match(row.password_hash, /^\$2[aby]\$/); // a bcrypt hash, never the plain password
+  const login = await app.client().post('/auth/login', { email: 'siti@example.test', password: PASSWORD });
+  assert.equal(login.status, 200);
+
+  // Same rules as registration
+  assert.equal((await admin.post('/admin/users', { ...details, username: 'SITI' })).status, 409);
+  assert.equal((await admin.post('/admin/users', { ...details, username: 'x' })).status, 400);
+  assert.equal((await admin.post('/admin/users', { ...details, username: 'new1', password: 'short' })).status, 400);
+  assert.equal((await admin.post('/admin/users', { ...details, username: 'new2', role: 'king' })).status, 400);
+  const noRole = await admin.post('/admin/users', { username: 'new3', email: 'new3@example.test', password: PASSWORD });
+  assert.equal(noRole.body.user.role, 'player');
+});
+
+test('admin edits a username and email', async (t) => {
+  const app = await startTestApp(t);
+  const admin = await registerAdmin(app);
+  const player = await registerPlayer(app, 'aiman');
+  await registerPlayer(app, 'siti');
+
+  const path = `/admin/users/${player.user.id}`;
+  assert.equal((await admin.patch(path, { username: 'aiman2', email: 'AIMAN2@example.test' })).status, 204);
+  const { users } = (await admin.get('/admin/users')).body;
+  const edited = users.find((u) => u.id === player.user.id);
+  assert.equal(edited.username, 'aiman2');
+  assert.equal(edited.email, 'aiman2@example.test');
+
+  assert.equal((await admin.patch(path, { username: 'siti' })).status, 409);
+  assert.equal((await admin.patch(path, { email: 'siti@example.test' })).status, 409);
+  assert.equal((await admin.patch(path, { username: '<b>x</b>' })).status, 400);
+  // An admin may rename themselves, but not change their own role.
+  assert.equal((await admin.patch(`/admin/users/${admin.user.id}`, { username: 'boss2' })).status, 204);
+  assert.equal((await admin.patch(`/admin/users/${admin.user.id}`, { username: 'boss3', role: 'player' })).status, 400);
+});
+
+test('deleting an account also deletes its runs, saves and badges', async (t) => {
+  const app = await startTestApp(t);
+  const admin = await registerAdmin(app);
+  const player = await registerPlayer(app, 'aiman');
+  const finished = await startRun(app, player);
+  await solve(player, finished, 'lab_pc', 'server_keypad');
+  await player.post(`/runs/${finished}/finish`, finishData());
+  const active = await startRun(app, player);
+  await player.put(`/runs/${active}/save`, saveState());
+
+  const count = (table) =>
+    app.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${table === 'users' ? 'id' : 'user_id'} = ?`).get(player.user.id).n;
+  assert.ok(count('runs') > 0);
+  assert.ok(count('user_achievements') > 0);
+
+  assert.equal((await player.del(`/admin/users/${admin.user.id}`)).status, 403);
+  assert.equal((await admin.del(`/admin/users/${admin.user.id}`)).status, 400);
+  assert.equal((await admin.del(`/admin/users/${player.user.id}`)).status, 204);
+
+  for (const table of ['users', 'runs', 'sessions', 'user_achievements']) assert.equal(count(table), 0, table);
+  for (const table of ['saved_games', 'puzzle_attempts', 'story_choices', 'run_collectibles']) {
+    assert.equal(app.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
+  }
+  assert.equal((await player.get('/progress')).status, 401); // logged out
+  assert.equal((await admin.get('/leaderboard')).body.entries.length, 0);
+  assert.equal((await admin.del(`/admin/users/${player.user.id}`)).status, 404);
 });

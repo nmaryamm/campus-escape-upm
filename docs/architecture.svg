@@ -52,8 +52,8 @@
 <text x="1350" y="516" font-size="15" font-weight="600" fill="#1b2430" text-anchor="middle">campus.db</text>
 <text x="1350" y="537" font-size="14" font-weight="400" fill="#566173" text-anchor="middle">12 tables</text>
 <path d="M1104 512 H1281" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
-<text x="1190" y="478" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">Prepared</text>
-<text x="1190" y="497" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">SQL</text>
+<text x="1190" y="478" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">Drizzle ORM</text>
+<text x="1190" y="497" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">queries</text>
 <path d="M420 500 H530 V180 H636" fill="none" stroke="#49566a" stroke-width="2" marker-end="url(#arrow)"/>
 <text x="530" y="152" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">Requests (JSON)</text>
 <text x="530" y="170" font-size="14" font-weight="400" fill="#1b2430" text-anchor="middle">with login cookie</text>

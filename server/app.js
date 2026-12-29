@@ -26,7 +26,7 @@ export function createApp({ db, config }) {
   api.use(express.json({ limit: '20kb' }));
   api.use(loadUser(auth));
   api.use('/auth', authRoutes(auth, config));
-  api.use('/admin', adminRoutes(createAdminService(db)));
+  api.use('/admin', adminRoutes(createAdminService(db, config)));
   api.use(gameRoutes(createGameService(db), config));
   api.use(() => {
     throw new ApiError(404, 'Not found.');

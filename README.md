@@ -53,6 +53,8 @@ Then open http://localhost:3000. The database file is created automatically at `
 | `npm test` | Runs the automated tests |
 | `npm run make-admin -- someone@example.com` | Makes a registered player an admin. Admins then open the admin panel at http://localhost:3000/admin.html (or Login → Open Admin Panel) |
 | `npm run show-db` | Prints the stored accounts and latest runs |
+| `npm run db:studio` | Opens Drizzle Studio, a visual browser for the database tables |
+| `npm run db:generate` | After changing `server/db/schema.js`, writes a new migration file. The server applies it at the next start |
 
 To change the port or the session timeout, copy `.env.example` to `.env` and edit it.
 
@@ -60,7 +62,7 @@ To change the port or the session timeout, copy `.env.example` to `.env` and edi
 
 - **Frontend:** HTML, Tailwind CSS, JavaScript, Three.js, built with Vite
 - **Backend:** Node.js and Express
-- **Database:** SQLite, through Node's built-in `node:sqlite`
+- **Database:** SQLite, through the **Drizzle ORM** (tables are defined as models in `server/db/schema.js`; migrations are made with `drizzle-kit`)
 
 ## Architecture
 
@@ -80,7 +82,7 @@ src/       The game that runs in the browser
   services/  Calls to the backend, login, autosave
 shared/    Game data, story rules and account rules used by both browser and server
 server/    Express backend
-  db/        Database schema and connection
+  db/        ORM models (schema.js), migrations and the connection
   middleware/ Security headers, sessions, rate limits
   routes/    API addresses
   services/  Game, account, puzzle and admin logic
@@ -92,7 +94,7 @@ docs/      Diagrams and the demo script (DEMO.md)
 
 ![The 12 tables and their relationships](docs/database.png)
 
-The full schema with comments is in `server/db/schema.sql`.
+The tables are defined as Drizzle ORM models in `server/db/schema.js`, and `server/db/migrations/` holds the SQL that drizzle-kit generated from them. A plain-English guide to the tables, keys and CRUD is in [docs/DATABASE.md](docs/DATABASE.md).
 
 | Table | Purpose |
 |---|---|
@@ -121,7 +123,8 @@ The full schema with comments is in `server/db/schema.sql`.
 | `POST /api/runs/:id/choices` | Players | Record a story choice |
 | `POST /api/runs/:id/finish` | Players | Record how the night ended |
 | `GET`, `DELETE /api/save` | Players | Read or delete the saved game |
-| `GET /api/admin/users`, `PATCH /api/admin/users/:id` | Admins | List players, change role, disable |
+| `POST`, `GET /api/admin/users` | Admins | Create an account, list all accounts |
+| `PATCH`, `DELETE /api/admin/users/:id` | Admins | Edit username, email, role or status; delete an account and its data |
 | `DELETE /api/admin/runs/:id` | Admins | Remove a score |
 
 ## Security
@@ -132,7 +135,7 @@ The full schema with comments is in `server/db/schema.sql`.
 | Authorization | `player` and `admin` roles, checked on the server |
 | Password security | bcrypt hashing |
 | Input validation | Checked in the browser, then again on the server with Zod |
-| SQL injection | Every query is a prepared statement |
+| SQL injection | Every query goes through the Drizzle ORM, which always sends values as parameters, never as part of the SQL |
 | XSS | Text is encoded before display, plus a Content-Security-Policy |
 | Session security | HttpOnly, SameSite cookie; 30-minute idle timeout; logout deletes the session |
 | CSRF | SameSite cookie and a required request header |

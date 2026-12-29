@@ -1,3 +1,5 @@
+-- The database design BEFORE Drizzle ORM (copied from the old server/db/schema.sql).
+-- Tests use it to check that a database file made by that version still opens and keeps its data.
 -- Campus Escape UPM: After Dark - SQLite schema
 -- Foreign keys are switched on by node:sqlite for every connection.
 
