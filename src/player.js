@@ -637,6 +637,7 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       const isMoving = moveVec.lengthSq() > 0.001;
       const canRun = !gameState.exhausted && gameState.stamina > 0;
       const running = wantsRun && isMoving && !gameState.onBicycle && canRun;
+      gameState.isRunning = running; // the HUD shows "Sprinting"
 
       if (running) {
         gameState.stamina = Math.max(0, gameState.stamina - 26 * dt);

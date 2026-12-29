@@ -48,6 +48,20 @@
   animation: glitchSlice 0.16s infinite;
 }
 
+/* Critical battery: the battery pill and the red screen edge pulse together */
+@keyframes batteryGlow {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+.animate-battery-glow {
+  animation: batteryGlow 0.9s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-battery-glow { animation: none; }
+}
+
 /* ---------- Compact in-game display for phones ----------
    hud.js adds .touch-ui while the on-screen touch controls are on. */
 @media (pointer: coarse) {
@@ -61,10 +75,21 @@
   top: 8px;
   left: 8px;
   gap: 5px;
+  width: 200px;
   max-width: calc(100vw - 150px);
 }
-.touch-ui #hud-status > div:first-child { gap: 4px; }
-.touch-ui #hud-status > div:first-child > div,
+/* The status card shrinks to clock, battery and stamina */
+.touch-ui #hud-vitals { gap: 5px; padding: 7px 10px; border-radius: 12px; }
+.touch-ui #hud-clock { font-size: 17px; }
+.touch-ui #hud-dawn,
+.touch-ui #hud-stamina-text { font-size: 11px; }
+.touch-ui #hud-battery,
+.touch-ui #hud-stamina { gap: 6px; }
+.touch-ui #hud-vitals svg { width: 14px; height: 14px; }
+.touch-ui #hud-battery-bar > span { height: 8px; }
+.touch-ui #hud-battery-text { min-width: 28px; font-size: 11px; }
+.touch-ui #hud-battery-status { display: none; }
+.touch-ui #hud-stamina-text { min-width: 0; }
 .touch-ui #hud-buttons > button {
   padding: 4px 8px;
   font-size: 11px;
@@ -74,12 +99,15 @@
 .touch-ui #btn-toggle-mode,
 .touch-ui #hud-inventory { display: none; }
 
-.touch-ui #hud-objective-card { max-width: 230px; padding: 4px 9px; }
+.touch-ui #hud-objective-card { gap: 4px; padding: 6px 10px; border-radius: 12px; }
+.touch-ui #hud-objective-step { font-size: 10px; }
+.touch-ui #hud-objective-pips > span { width: 10px; }
 .touch-ui #btn-objective-toggle { padding: 4px 2px 4px 14px; color: #7dd3fc; }
 .touch-ui #hud-objective-text,
 .touch-ui #hud-side-objectives { font-size: 11px; }
+.touch-ui #hud-side-objectives { padding-top: 4px; }
 .touch-ui #btn-answer-call { order: -1; } /* above the objective, away from the joystick */
-.touch-ui #hud-status > div:first-child { order: -2; }
+.touch-ui #hud-vitals { order: -2; }
 
 /* A small radar under the top buttons. Tap it to open the full map. */
 .touch-ui #minimap-card { top: 44px; right: 8px; bottom: auto; padding: 3px; }
