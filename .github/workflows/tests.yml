@@ -1,0 +1,27 @@
+# Runs the automated tests and the build on every Pull Request and every change to main.
+# The result shows as a green tick or a red cross on the Pull Request.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # --ignore-scripts: no package needs its install script here
+      # (better-sqlite3 ships ready-made engines), and it is safer.
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run build

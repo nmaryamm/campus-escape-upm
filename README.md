@@ -146,25 +146,5 @@ The 3D game itself runs in the player's browser, so a determined cheater could s
 
 ## How we work together (GitHub)
 
-1. **First time:** accept the email invite, then
-   ```
-   git clone https://github.com/nmaryamm/campus-escape-upm.git
-   cd campus-escape-upm
-   npm install
-   npm run dev
-   ```
-2. **Before you start work:** `git pull`
-3. **Work on your own branch**, named after your part (`story`, `minigames`, `frontend`, `backend`):
-   ```
-   git checkout -b frontend      # only the first time; later: git checkout frontend
-   ```
-4. **Save and upload your work:**
-   ```
-   npm test                      # make sure nothing broke
-   git add .
-   git commit -m "Add mute button"
-   git push -u origin frontend
-   ```
-5. On GitHub, open a **Pull Request** into `main`. Another member checks it, then merges it.
-6. Change only the files of your own part. If you must edit someone else's file, tell them first.
-7. Never upload `node_modules/`, `dist/`, `server/data/` or `.env`. `.gitignore` already blocks them.
+Every member works on their own branch (`story-engine`, `minigames`, `frontend-ui`, `backend-database`) and changes reach `main` only through a reviewed Pull Request.
+**Read [CONTRIBUTING.md](CONTRIBUTING.md)** for setup, folder ownership, commit and Pull Request steps, merge conflicts and the rules.

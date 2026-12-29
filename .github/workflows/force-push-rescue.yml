@@ -1,0 +1,41 @@
+# Safety net, because a free private repository cannot block force pushes.
+# If someone force-pushes main (for example from Google AI Studio), this saves the
+# version that was overwritten as a branch called rescue/main-<date>, and opens an
+# issue so the team notices. Nothing is lost; Member A can restore main from it.
+name: Force-push rescue
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  rescue:
+    if: github.event.forced
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const lost = context.payload.before;
+            if (/^0+$/.test(lost)) return; // main was just created: nothing was overwritten
+            const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+            const branch = `rescue/main-${stamp}`;
+            await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${branch}`, sha: lost });
+            await github.rest.issues.create({
+              owner,
+              repo,
+              title: `main was force-pushed by ${context.actor}: old version saved as ${branch}`,
+              body: [
+                `**${context.actor}** force-pushed \`main\`, which replaced its history.`,
+                '',
+                `The version that was overwritten (commit ${lost.slice(0, 7)}) is saved in the branch **\`${branch}\`**.`,
+                '',
+                'To put it back, open a Pull Request from that branch into `main`, or ask Member A.',
+                'See CONTRIBUTING.md, section 9.',
+              ].join('\n'),
+            });

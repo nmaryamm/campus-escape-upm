@@ -1,0 +1,15 @@
+#!/bin/sh
+# Stops `git push` to main from this computer. Turn it on once with:
+#   git config core.hooksPath .githooks
+# Push your own branch instead and open a Pull Request (see CONTRIBUTING.md).
+
+while read local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo ""
+    echo "  Blocked: please don't push to main."
+    echo "  Push your own branch (git push) and open a Pull Request on GitHub."
+    echo ""
+    exit 1
+  fi
+done
+exit 0
