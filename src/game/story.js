@@ -122,6 +122,50 @@ export const WORLD_NOTICES = {
       'If a student actually finds the Faculty Keycard in Block B, let them out fast before 6:00 AM.',
     ],
   },
+  lib_ledger: {
+    id: 'lib_ledger',
+    stamp: 'LIBRARY ARCHIVE · OCT 1998',
+    title: 'Midnight Checkout Ledger',
+    subtitle: 'Circulation Desk · Ground Floor',
+    accent: '#14b8a6',
+    body: [
+      'Between 1 and 14 October 1998, Daniel Hakim (#980417) checked out the same three server recovery manuals fourteen nights in a row.',
+      'The final entry—dated 14 Oct, 11:18 PM—is smudged with rainwater and ends with: "Took key copy for upper Restricted Stacks. If I miss tomorrow’s demo, check the bench upstairs."',
+    ],
+  },
+  lib_upper_memo: {
+    id: 'lib_upper_memo',
+    stamp: 'RESTRICTED STACKS · 2ND FLOOR',
+    title: 'Librarian’s Incident Memo',
+    subtitle: 'Private Study Desk · Mezzanine',
+    accent: '#a855f7',
+    body: [
+      'CONFIDENTIAL (15 Oct 1998): After last night’s power trip, the Clock Tower telemetry beacon began pinging the Library reading lamps every minute on the hour.',
+      'Students are advised not to stay alone on the upper mezzanine after 11:30 PM. Use the wooden study booths if security sweeps the lower hall.',
+    ],
+  },
+  lecture_draft: {
+    id: 'lecture_draft',
+    stamp: 'SEMINAR GALLERY · 2ND FLOOR',
+    title: 'Project Nocturne Draft Proposal',
+    subtitle: 'Dewan Kuliah · Batch ’98',
+    accent: '#38bdf8',
+    body: [
+      'Team Members: Daniel Hakim, Farid, Mei Ling. Objective: Build an autonomous campus backup daemon that refuses to power down until morning verification completes.',
+      'Red marginalia in shaky ink: "The daemon latched onto the magnetic door relays. It thinks every midnight since ’98 is still October 14."',
+    ],
+  },
+  cafe_receipt: {
+    id: 'cafe_receipt',
+    stamp: 'KAFETERIA · OCT 14, 1998 · 10:52 PM',
+    title: 'Mak Cik’s Midnight Receipt',
+    subtitle: 'Warung Teh Tarik Counter',
+    accent: '#f59e0b',
+    body: [
+      'Order: 1x Teh Tarik Kurang Manis, 1x Roti Bakar — RM 2.40. Hand-scribbled on the back: "Wait for me at the wooden bridge at midnight! Putting the backup floppy inside the supply crate in the corner so it stays dry."',
+      'Faint coffee ring stains the corner right beside a tiny sketched arrow pointing to the crates in the southeast corner.',
+    ],
+  },
 };
 
 export const LANDMARK_ZONES = [
@@ -242,3 +286,77 @@ export const ENRICHED_ENDING_VARIANTS = {
       'The gates roll open into cool blue morning air—safe forever for future batches. Yet as you glance back at the Main Hall Clock Tower, the painted plaque beneath it looks faintly worn away, as if 1998 never existed at all.',
   },
 };
+
+export const NPC_DIALOGUES = {
+  librarian: {
+    id: 'librarian',
+    name: 'Puan Rahmah',
+    role: 'Night Librarian · Library Desk',
+    accent: '#5eead4',
+    greeting:
+      'Waalaikumussalam, still studying this late? Keep your voice down after midnight—the guards check outside, and the 1998 archive still hums upstairs.',
+    topics: [
+      {
+        id: 'lib_archives',
+        label: '1998 Archives',
+        reply:
+          'Daniel Hakim (#980417) rushed out during the October ’98 blackout and dropped his overdue Library Card right on our brick porch outside. Check the checkout ledger on this desk too.',
+        clueId: 'npc_librarian_archives',
+      },
+      {
+        id: 'lib_2f',
+        label: '2nd Floor Stacks',
+        reply:
+          'Take the timber stairs along the north wall to the Restricted Stacks. There is an old librarian memo on the desk and a quiet archive locker if you need to hide and catch your breath.',
+        clueId: 'npc_librarian_2f',
+      },
+      {
+        id: 'lib_charger',
+        label: 'Low Battery Help',
+        reply:
+          'Plug into the green wall outlet along our south wall for +3% emergency charge. Turn off your torch (F) whenever you hide—it keeps your heart steadier and saves battery.',
+        clueId: null,
+      },
+    ],
+  },
+  lecturer: {
+    id: 'lecturer',
+    name: 'Dr. Faizal',
+    role: 'Senior Lecturer · Lecture Hall',
+    accent: '#7dd3fc',
+    greeting:
+      'Ah, you missed the last bus too? I stayed behind updating the CS301 slides. If you are trying to open the Server Room, pay attention to the binary racks.',
+    topics: [
+      {
+        id: 'lec_binary',
+        label: 'Binary Keypad Hint',
+        // The racks are different in every game
+        reply: ({ racks }) => {
+          const [a, b] = racks.map((n) => n.toString(2).padStart(4, '0'));
+          return `Four bits per rack! Rack A shows ${racks[0]} (${a} in binary) and Rack B shows ${racks[1]} (${b} in binary). Put them together cleanly: ${[...a, ...b].join('-')}. Just grab the Cafeteria floppy disk first!`;
+        },
+        clueId: 'npc_lecturer_binary',
+      },
+      {
+        id: 'lec_nocturne',
+        label: 'Project Nocturne ’98',
+        reply:
+          'The university officially shelved Daniel’s final-year project after the power surge. Yet the old projector still flickers his diagram every night at midnight. My rough draft is upstairs.',
+        clueId: 'npc_lecturer_nocturne',
+      },
+      {
+        id: 'lec_gallery',
+        label: '2F Seminar Gallery',
+        reply:
+          'Use the concrete staircase along the south wall to reach the Seminar Gallery. There is a wall charger behind me and emergency cabinets on both floors if security walks past.',
+        clueId: null,
+      },
+    ],
+  },
+};
+
+/** The 5 relics, every notice, and every topic that adds to the 1998 mystery. */
+export const TOTAL_STORY_CLUES =
+  5 +
+  Object.keys(WORLD_NOTICES).length +
+  Object.values(NPC_DIALOGUES).flatMap((npc) => npc.topics).filter((topic) => topic.clueId).length;

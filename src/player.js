@@ -7,12 +7,18 @@ import {
   notifyState,
   queueSms,
 } from './game/state.js';
+import { GAME_LIMITS } from '../shared/gameData.js';
 import { isPakMatFriendly } from '../shared/storyRules.js';
 import { getExitWarning, isSceneAvailable } from './game/dialogues.js';
 import { LANDMARK_ZONES } from './game/story.js';
 import { audio } from './utils/audio.js';
 import { buildStudentRig } from './world/characters.js';
-import { moveWithCollisions, raycastWalls, resolveCircleCollisions } from './world/collision.js';
+import {
+  getWalkableFloor,
+  moveWithCollisions,
+  raycastWalls,
+  resolveCircleCollisions,
+} from './world/collision.js';
 
 /**
  * Third-person / First-person / Overhead articulated realistic student controller
@@ -50,12 +56,32 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
   let lookPointerId = null; // the mouse or finger currently turning the camera
   let lastPointerX = 0;
   let lastPointerY = 0;
+  let hideCursorDir = 1;
+  let hideBreathCooldown = 0;
+  let hideBeatTimer = 0;
+  let hideShake = 0;
+  let lastHideShakeNonce = 0;
+  let interactBufferTimer = 0;
+  const INTERACT_RANGE_PAD = 0.55;
+  const activeTargetPos = new THREE.Vector3();
+  let activeTarget = null; // { key, label, type, position }
+
+  function getAnchorYOffset(type) {
+    if (type === 'door') return 0.12;
+    if (type === 'hide_spot') return 0.35;
+    if (type === 'charger') return 0.25;
+    if (type === 'npc') return 0.65;
+    if (type === 'notice' || type === 'collectible' || type === 'keycard' || type === 'power_bank') {
+      return 0.48;
+    }
+    return 0.32;
+  }
 
   function respawnAtCheckpoint() {
     placeAt(gameState.checkpoint);
   }
 
-  function placeAt([x, , z]) {
+  function placeAt([x, y, z]) {
     if (activeBike) {
       activeBike = null;
       gameState.onBicycle = false;
@@ -65,9 +91,10 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       x,
       z,
       0.5,
-      worldData.colliders
+      worldData.colliders,
+      { y }
     );
-    playerGroup.position.set(safeX, 0, safeZ);
+    playerGroup.position.set(safeX, y, safeZ);
     velocityY = 0;
     grounded = true;
   }
@@ -77,7 +104,7 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       activeBike = null;
       gameState.onBicycle = false;
       gameState.activeBikeId = null;
-      gameState.bannerMessage = 'Dismounted bicycle.';
+      gameState.bannerMessage = null;
       notifyState();
       return;
     }
@@ -101,8 +128,12 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
     }
   }
 
-  /** False for things already taken and for conversations that cannot start now. */
+  /** False for things already taken, on another floor, or conversations that cannot start now. */
   function isAvailable(item) {
+    const y = playerGroup.position.y;
+    if (item.minY !== undefined && item.maxY !== undefined && (y < item.minY - 0.65 || y > item.maxY + 0.4)) {
+      return false;
+    }
     if (item.type === 'collectible') return !gameState.collectibles.includes(item.collectibleId);
     if (item.type === 'keycard') return !gameState.hasKeycard;
     if (item.type === 'power_bank') return !gameState.powerBankCollected;
@@ -122,25 +153,141 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
   }
 
   function answerCall() {
-    if (gameState.screen !== 'playing' || gameState.paused || gameState.activeModal) return;
+    if (gameState.screen !== 'playing' || gameState.paused || gameState.activeModal || gameState.isHiding) return;
     callbacks.openDialogue('aina_call');
+  }
+
+  function placeNewBreathZone() {
+    const tension = THREE.MathUtils.clamp((gameState.hideBpm - 70) / 85, 0, 1);
+    const width = THREE.MathUtils.lerp(0.26, 0.16, tension);
+    let start = 0.18 + Math.random() * (0.64 - width);
+    // Keep next target slightly away from current cursor so player can react fairly
+    if (Math.abs(start + width / 2 - gameState.hideCursor) < 0.22) {
+      start = gameState.hideCursor < 0.5 ? 0.68 - width * 0.5 : 0.16;
+    }
+    start = THREE.MathUtils.clamp(start, 0.1, 0.9 - width);
+    gameState.hideZoneStart = start;
+    gameState.hideZoneEnd = start + width;
+  }
+
+  function enterHidingSpot(hideSpotId) {
+    audio.playDoorToggle(false);
+    gameState.isHiding = true;
+    gameState.activeHideSpot = hideSpotId;
+    gameState.caughtExposure = 0;
+    const threatDist = gameState.nearestThreatDist ?? 999;
+    const startBpm =
+      threatDist < 10 ? 108 : threatDist < 20 ? 96 : 84;
+    gameState.hideBpm = startBpm;
+    gameState.hideCursor = 0.08;
+    hideCursorDir = 1;
+    hideBreathCooldown = 0.06;
+    hideBeatTimer = 0.1;
+    hideShake = 0;
+    lastHideShakeNonce = gameState.hideShakeNonce || 0;
+    gameState.hidePanic = 0;
+    gameState.hideBeatPulse = 0;
+    gameState.hideFeedback = 'Space in the green zone';
+    gameState.hideFeedbackTone = 'calm';
+    gameState.hideFeedbackNonce = Date.now();
+    placeNewBreathZone();
+    gameState.interactPrompt = null;
+    activeTarget = null;
+    gameState.bannerMessage = null;
+    gameState.voiceSubtitle = null;
+    notifyState();
+  }
+
+  function exitHidingSpot(panicked = false) {
+    const spot = worldData.hideSpots?.get(gameState.activeHideSpot);
+    if (spot) {
+      const [safeX, safeZ] = resolveCircleCollisions(
+        spot.exitPos.x,
+        spot.exitPos.z,
+        0.54,
+        worldData.colliders,
+        { passes: 8, y: spot.exitPos.y }
+      );
+      playerGroup.position.set(safeX, spot.exitPos.y, safeZ);
+    }
+    gameState.isHiding = false;
+    gameState.activeHideSpot = null;
+    gameState.hidePanic = 0;
+    gameState.hideBeatPulse = 0;
+    gameState.hideFeedback = null;
+    gameState.interactPrompt = null;
+    activeTarget = null;
+    hideShake = 0;
+    if (panicked) {
+      audio.playBreathGasp();
+      audio.playDoorToggle(false);
+      gameState.stamina = Math.max(0, gameState.stamina - 22);
+      gameState.lastNoisePos = [playerGroup.position.x, playerGroup.position.z];
+      gameState.lastNoiseTime = performance.now();
+      gameState.bannerMessage = 'Panic! You gasped loudly and burst out of hiding!';
+    } else {
+      audio.playDoorToggle(true);
+      gameState.bannerMessage = 'Stepped out of hiding.';
+    }
+    notifyState();
+  }
+
+  function attemptBreathPulse() {
+    if (!gameState.isHiding || gameState.paused || gameState.activeModal || gameState.isCaughtScreen) {
+      return;
+    }
+    if (hideBreathCooldown > 0) return;
+    hideBreathCooldown = 0.12;
+
+    const hit =
+      gameState.hideCursor >= gameState.hideZoneStart - 0.03 &&
+      gameState.hideCursor <= gameState.hideZoneEnd + 0.03;
+
+    if (hit) {
+      gameState.hideBpm = Math.max(62, gameState.hideBpm - 18);
+      gameState.hidePanic = Math.max(0, gameState.hidePanic - 0.35);
+      gameState.hideFeedback = 'Steady breath';
+      gameState.hideFeedbackTone = 'calm';
+      audio.playBreathExhale();
+      placeNewBreathZone();
+    } else {
+      gameState.hideBpm = Math.min(165, gameState.hideBpm + 13);
+      gameState.hidePanic = Math.min(1, gameState.hidePanic + 0.16);
+      hideShake = 0.22;
+      gameState.hideFeedback = 'Missed — gasp!';
+      gameState.hideFeedbackTone = 'miss';
+      audio.playBreathGasp();
+      gameState.lastNoisePos = [playerGroup.position.x, playerGroup.position.z];
+      gameState.lastNoiseTime = performance.now();
+    }
+    gameState.hideFeedbackNonce = Date.now() + Math.random();
+    notifyState();
   }
 
   function tryInteract() {
     if (gameState.screen !== 'playing' || gameState.paused || gameState.activeModal) return;
+
+    if (gameState.isHiding) {
+      exitHidingSpot(false);
+      return;
+    }
 
     let best = null;
     let bestDist = Infinity;
     for (const item of worldData.interactables) {
       if (!isAvailable(item)) continue;
       const d = item.position.distanceTo(playerGroup.position);
-      if (d <= item.range && d < bestDist) {
+      if (d <= item.range + INTERACT_RANGE_PAD && d < bestDist) {
         bestDist = d;
         best = item;
       }
     }
 
-    if (!best) return;
+    if (!best) {
+      interactBufferTimer = 0.12;
+      return;
+    }
+    interactBufferTimer = 0;
 
     switch (best.type) {
       case 'whiteboard':
@@ -175,6 +322,12 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
         break;
       case 'dialogue':
         callbacks.openDialogue(best.sceneId);
+        break;
+      case 'npc':
+        if (best.npcId) {
+          audio.playTorchClick();
+          callbacks.openModal('npc', best.npcId);
+        }
         break;
       case 'keycard':
         audio.playPickup();
@@ -226,9 +379,44 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       case 'power_bank':
         audio.playPickup();
         gameState.powerBankCollected = true;
-        gameState.battery = Math.min(10, gameState.battery + 4);
+        gameState.battery = Math.min(GAME_LIMITS.maxBattery, gameState.battery + 4);
         gameState.bannerMessage = 'Recharged phone with Emergency Power Bank (+4% battery)!';
         notifyState();
+        break;
+      case 'door': {
+        const door = worldData.doors?.get(best.doorId);
+        if (door) {
+          door.isOpen = !door.isOpen;
+          door.collider.enabled = !door.isOpen;
+          audio.playDoorToggle(door.isOpen);
+          const label = door.isOpen ? `Close ${door.label}` : `Open ${door.label}`;
+          gameState.interactPrompt = `Press E to ${label}`;
+          if (activeTarget && activeTarget.type === 'door') {
+            activeTarget.label = label;
+          }
+          notifyState();
+        }
+        break;
+      }
+      case 'charger':
+        if (gameState.usedChargerIds.includes(best.chargerId)) {
+          gameState.bannerMessage = 'This wall charger has already been drained.';
+          notifyState();
+        } else {
+          audio.playPickup();
+          gameState.usedChargerIds.push(best.chargerId);
+          gameState.battery = Math.min(GAME_LIMITS.maxBattery, gameState.battery + 3);
+          gameState.bannerMessage = 'Phone recharged at wall outlet (+3% battery)!';
+          notifyState();
+        }
+        break;
+      case 'hide_spot':
+        if (gameState.onBicycle) {
+          gameState.bannerMessage = 'Dismount bicycle (B) before hiding inside!';
+          notifyState();
+          break;
+        }
+        enterHidingSpot(best.hideSpotId);
         break;
     }
   }
@@ -265,7 +453,9 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
     if (gameState.screen !== 'playing') return;
 
     if (e.code === 'Escape' && !e.repeat) {
-      if (gameState.activeModal) {
+      if (gameState.isHiding) {
+        exitHidingSpot(false);
+      } else if (gameState.activeModal) {
         callbacks.closeModal();
       } else {
         gameState.paused = !gameState.paused;
@@ -289,6 +479,18 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
     }
 
     if (gameState.paused || gameState.activeModal) return;
+
+    if (gameState.isHiding) {
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        attemptBreathPulse();
+      } else if (e.code === 'KeyE' && !e.repeat) {
+        exitHidingSpot(false);
+      } else if (e.code === 'KeyF' && !e.repeat) {
+        toggleTorch();
+      }
+      return;
+    }
 
     if (e.code === 'Space' && !e.repeat) {
       e.preventDefault();
@@ -314,18 +516,45 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
     keys[e.code] = false;
   };
 
-  // Look around: pointer lock for a mouse, drag for touch (and as a mouse fallback)
+  // Look around: pointer lock for a mouse (after a short wait when the browser has just
+  // released it), drag for touch (and as a mouse fallback)
+  let lastPointerLockExitMs = 0;
+  let wasPointerLocked = document.pointerLockElement === domElement;
+
+  const onPointerLockChange = () => {
+    const lockedNow = document.pointerLockElement === domElement;
+    if (wasPointerLocked && !lockedNow) {
+      lastPointerLockExitMs = performance.now();
+    }
+    wasPointerLocked = lockedNow;
+  };
+
+  const onPointerLockError = () => {
+    lastPointerLockExitMs = performance.now();
+  };
+
   const onPointerDown = (e) => {
     if (gameState.screen !== 'playing' || gameState.paused || gameState.activeModal) return;
     if (e.target !== domElement || lookPointerId !== null) return;
     lookPointerId = e.pointerId;
     lastPointerX = e.clientX;
     lastPointerY = e.clientY;
-    if (e.pointerType === 'mouse' && domElement.requestPointerLock && !document.pointerLockElement) {
+    const msSinceExit = performance.now() - lastPointerLockExitMs;
+    if (
+      e.pointerType === 'mouse' &&
+      domElement.requestPointerLock &&
+      !document.pointerLockElement &&
+      msSinceExit > 1400
+    ) {
       try {
-        domElement.requestPointerLock();
+        const res = domElement.requestPointerLock();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            lastPointerLockExitMs = performance.now();
+          });
+        }
       } catch {
-        // Fallback to drag look
+        lastPointerLockExitMs = performance.now();
       }
     }
   };
@@ -357,9 +586,11 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
   window.addEventListener('pointermove', onPointerMove);
+  document.addEventListener('pointerlockchange', onPointerLockChange);
+  document.addEventListener('pointerlockerror', onPointerLockError);
 
   function sweepPlayerMove(targetX, targetZ) {
-    const radius = gameState.onBicycle ? 0.58 : 0.5;
+    const radius = gameState.onBicycle ? 0.64 : 0.54;
     return moveWithCollisions(
       playerGroup.position.x,
       playerGroup.position.z,
@@ -367,7 +598,7 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       targetZ,
       radius,
       worldData.colliders,
-      { maxStep: 0.2, passes: 4 }
+      { maxStep: 0.12, passes: 8, y: playerGroup.position.y }
     );
   }
 
@@ -381,7 +612,8 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       gameState.screen !== 'playing' ||
       gameState.paused ||
       gameState.activeModal !== null ||
-      gameState.isCaughtScreen;
+      gameState.isCaughtScreen ||
+      gameState.isHiding;
 
     if (!frozen) {
       // Movement direction derived from camera yaw
@@ -488,15 +720,15 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
         bodyPivot.rotation.x = THREE.MathUtils.lerp(bodyPivot.rotation.x, 0, k);
       }
 
-      // Vertical Jump + Bridge Elevation
-      const onBridge =
-        playerGroup.position.x > 67 &&
-        playerGroup.position.x < 109 &&
-        playerGroup.position.z > -6.5 &&
-        playerGroup.position.z < -1.5;
-      const floorY = onBridge ? 0.48 : 0;
+      // Vertical Jump + Multi-Storey Floor / Stair Ramp / Bridge Elevation
+      const { floorY } = getWalkableFloor(
+        playerGroup.position.x,
+        playerGroup.position.z,
+        playerGroup.position.y,
+        worldData.walkSurfaces
+      );
 
-      if (!grounded || playerGroup.position.y > floorY) {
+      if (!grounded || playerGroup.position.y > floorY + 0.08) {
         velocityY -= 24 * dt;
         playerGroup.position.y += velocityY * dt;
         if (playerGroup.position.y <= floorY) {
@@ -578,29 +810,64 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
         }
       }
 
-      // Update nearest interact / bicycle prompt
+      // Update nearest interact / bicycle prompt & 3D floating anchor
       let prompt = null;
+      let nextTarget = null;
       let bestDist = Infinity;
       for (const item of worldData.interactables) {
         if (!isAvailable(item)) continue;
         const d = item.position.distanceTo(playerGroup.position);
-        if (d <= item.range && d < bestDist) {
+        if (d <= item.range + INTERACT_RANGE_PAD && d < bestDist) {
           bestDist = d;
-          prompt = `Press E to ${item.prompt()}`;
+          const label = item.prompt();
+          prompt = `Press E to ${label}`;
+          activeTargetPos.set(
+            item.position.x,
+            item.position.y + getAnchorYOffset(item.type),
+            item.position.z
+          );
+          nextTarget = {
+            key: 'E',
+            label,
+            type: item.type,
+            position: activeTargetPos,
+          };
         }
       }
       if (!prompt && !gameState.onBicycle) {
         for (const bike of worldData.bikes) {
           if (bike.position.distanceTo(playerGroup.position) < 3.4) {
             prompt = 'Press B to ride bicycle';
+            activeTargetPos.set(
+              bike.position.x,
+              bike.position.y + 1.35,
+              bike.position.z
+            );
+            nextTarget = {
+              key: 'B',
+              label: 'Ride bicycle',
+              type: 'bike',
+              position: activeTargetPos,
+            };
             break;
           }
         }
       }
+      activeTarget = nextTarget;
       if (prompt !== gameState.interactPrompt) {
         gameState.interactPrompt = prompt;
         notifyState();
       }
+
+      if (interactBufferTimer > 0) {
+        interactBufferTimer = Math.max(0, interactBufferTimer - dt);
+        if (prompt && prompt.startsWith('Press E')) {
+          interactBufferTimer = 0;
+          tryInteract();
+        }
+      }
+    } else if (activeTarget !== null) {
+      activeTarget = null;
     }
 
     // Torchlight spotlight tracking
@@ -617,9 +884,109 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
     rightArm.shoulder.rotation.x = torchActive ? -0.62 : -0.25;
     rightArm.elbow.rotation.x = torchActive ? -0.68 : -0.25;
 
-    // Camera Mode positioning
+    // Camera Mode positioning (or peek-out camera + Heartbeat task when hiding)
+    if (gameState.isHiding) {
+      playerGroup.visible = false;
+      const activePlay =
+        gameState.screen === 'playing' &&
+        !gameState.paused &&
+        gameState.activeModal === null &&
+        !gameState.isCaughtScreen;
+
+      if (activePlay) {
+        if (hideBreathCooldown > 0) hideBreathCooldown = Math.max(0, hideBreathCooldown - dt);
+        if (hideShake > 0) hideShake = Math.max(0, hideShake - dt * 1.4);
+        if ((gameState.hideShakeNonce || 0) !== lastHideShakeNonce) {
+          lastHideShakeNonce = gameState.hideShakeNonce || 0;
+          hideShake = Math.max(hideShake, 0.24);
+        }
+
+        const threatDist = gameState.nearestThreatDist ?? 999;
+        const torchMult = gameState.torchOn && gameState.battery > 0 ? 1.0 : 0.76;
+        // Adrenaline climb: gentle drift when quiet, intense surge when threat stalks nearby
+        const baseRise =
+          threatDist < 8
+            ? 24.0
+            : threatDist < 14
+            ? 15.5
+            : threatDist < 22
+            ? 9.2
+            : 4.4;
+        gameState.hideBpm = Math.min(165, gameState.hideBpm + baseRise * torchMult * dt);
+
+        // Staying calm recovers stamina rapidly while hiding
+        if (gameState.hideBpm < 95) {
+          gameState.stamina = Math.min(100, gameState.stamina + 28 * dt);
+          if (gameState.exhausted && gameState.stamina >= 28) gameState.exhausted = false;
+        }
+
+        // Sweep indicator speed ramps up smoothly with heart rate
+        const tension = THREE.MathUtils.clamp((gameState.hideBpm - 65) / 95, 0, 1);
+        const sweepSpeed = THREE.MathUtils.lerp(0.76, 1.42, tension);
+        gameState.hideCursor += hideCursorDir * sweepSpeed * dt;
+        if (gameState.hideCursor >= 1) {
+          gameState.hideCursor = 1;
+          hideCursorDir = -1;
+        } else if (gameState.hideCursor <= 0) {
+          gameState.hideCursor = 0;
+          hideCursorDir = 1;
+        }
+
+        // Panic exposure builds when BPM crosses 144; decays when calmed
+        if (gameState.hideBpm >= 144) {
+          gameState.hidePanic = Math.min(1, gameState.hidePanic + 0.4 * dt);
+          if (gameState.hidePanic >= 1) {
+            exitHidingSpot(true);
+            return;
+          }
+        } else if (gameState.hideBpm < 138 && gameState.hidePanic > 0) {
+          gameState.hidePanic = Math.max(0, gameState.hidePanic - 0.24 * dt);
+        }
+
+        // Heartbeat audio pulse synced directly to live BPM
+        const beatInterval = 60 / Math.max(58, gameState.hideBpm);
+        hideBeatTimer += dt;
+        if (hideBeatTimer >= beatInterval) {
+          hideBeatTimer -= beatInterval;
+          const intensity = THREE.MathUtils.clamp((gameState.hideBpm - 55) / 95, 0.22, 1.0);
+          audio.playHeartbeat(intensity);
+          gameState.hideBeatPulse = 1.0;
+        } else {
+          gameState.hideBeatPulse = Math.max(0, gameState.hideBeatPulse - dt * 3.8);
+        }
+
+        // Reflect elevated heart rate in edge horror vignette
+        const bpmFear = THREE.MathUtils.clamp((gameState.hideBpm - 92) / 68, 0, 0.92);
+        const pulseBoost = gameState.hideBeatPulse * 0.22 * (bpmFear + 0.25);
+        gameState.horrorIntensity = Math.min(1, Math.max(gameState.horrorIntensity * 0.85, bpmFear) + pulseBoost);
+      }
+
+      const spot = worldData.hideSpots?.get(gameState.activeHideSpot);
+      if (spot) {
+        const bpmTension = THREE.MathUtils.clamp((gameState.hideBpm - 90) / 70, 0, 1);
+        const breathY = Math.sin(elapsed * (1.8 + bpmTension * 3.2)) * (0.015 + bpmTension * 0.025);
+        const shakeAmp = hideShake * 0.08 + bpmTension * 0.014 * gameState.hideBeatPulse;
+        const jx = (Math.random() - 0.5) * shakeAmp;
+        const jy = (Math.random() - 0.5) * shakeAmp;
+        camera.position.set(
+          spot.camPos.x + jx,
+          spot.camPos.y + breathY + jy,
+          spot.camPos.z
+        );
+        camera.lookAt(spot.lookAt);
+      }
+      return;
+    }
+
     const showBody = gameState.cameraMode !== 'first';
     playerGroup.visible = showBody;
+
+    const { ceilingY } = getWalkableFloor(
+      playerGroup.position.x,
+      playerGroup.position.z,
+      playerGroup.position.y,
+      worldData.walkSurfaces
+    );
 
     if (gameState.cameraMode === 'first') {
       camera.position.set(
@@ -630,10 +997,11 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       const target = camera.position.clone().addScaledVector(lookDir, 6);
       camera.lookAt(target);
     } else if (gameState.cameraMode === 'overhead') {
+      const overheadY = ceilingY !== null ? Math.min(ceilingY - 0.35, playerGroup.position.y + 3.2) : playerGroup.position.y + 24;
       camera.position.set(
         playerGroup.position.x,
-        playerGroup.position.y + 24,
-        playerGroup.position.z + 12
+        overheadY,
+        playerGroup.position.z + (ceilingY !== null ? 4.2 : 12)
       );
       camera.lookAt(
         playerGroup.position.x,
@@ -641,7 +1009,7 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
         playerGroup.position.z
       );
     } else {
-      // Chase camera clamped cleanly outside solid building walls
+      // Chase camera clamped cleanly outside solid walls & below interior ceilings
       const idealDist = gameState.onBicycle ? 7.4 : 5.8;
       const horizDist = Math.cos(pitch) * idealDist;
       const idealCamX = playerGroup.position.x + Math.sin(yaw) * horizDist;
@@ -656,7 +1024,8 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
         idealCamX,
         idealCamZ,
         worldData.colliders,
-        0.18
+        0.18,
+        playerGroup.position.y + 1.25
       );
       if (hitT !== null) {
         const safeDist = Math.max(0.18, hitT - 0.12);
@@ -664,7 +1033,9 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
         finalCamZ = playerGroup.position.z + (idealCamZ - playerGroup.position.z) * safeDist;
       }
 
-      camera.position.set(finalCamX, Math.max(0.85, idealCamY), finalCamZ);
+      const maxCamY = ceilingY !== null ? ceilingY - 0.35 : 99;
+      const clampedCamY = Math.min(maxCamY, Math.max(0.85, idealCamY));
+      camera.position.set(finalCamX, clampedCamY, finalCamZ);
       camera.lookAt(
         playerGroup.position.x,
         playerGroup.position.y + 1.4,
@@ -680,6 +1051,8 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('pointercancel', onPointerUp);
     window.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerlockchange', onPointerLockChange);
+    document.removeEventListener('pointerlockerror', onPointerLockError);
   }
 
   const currentLookDir = new THREE.Vector3(0, 0, -1);
@@ -691,10 +1064,13 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       currentLookDir.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     },
     getLookDirection: () => currentLookDir,
+    getActiveInteractTarget: () => activeTarget,
     respawnAtCheckpoint,
     placeAt,
     tryInteract,
     answerCall,
+    attemptBreathPulse,
+    exitHidingSpot,
     triggerJump,
     toggleTorch,
     toggleBicycle,

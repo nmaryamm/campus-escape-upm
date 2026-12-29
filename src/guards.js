@@ -125,16 +125,27 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
   scene.add(phantomGroup);
 
   let phantomActive = false;
+  let phantomBaseY = 0;
+  let phantomOpacity = 1;
+  let hidingPatrolSpotId = null;
+  let hidingVisitPhase = null; // 'approach' | 'pass' | 'fade_out' | 'cooldown' | null
+  let hidingVisitTimer = 0;
+  let nextPassDir = 1;
+  let patrolDir = 1;
+  let patrolOffset = 0;
+  let glanceTimer = 0;
+  let passTriggered = false;
   let whisperCooldown = 0;
   let stepTimer = 0;
   let heartbeatTimer = 0;
   let safeTimer = 0;
 
-  function relocatePhantomFar(playerPos) {
+  function relocatePhantomFar(playerPos, minDist = 42, maxDist = 55) {
     const angle = Math.random() * Math.PI * 2;
-    const dist = 42;
+    const dist = minDist + Math.random() * Math.max(0, maxDist - minDist);
     const px = THREE.MathUtils.clamp(playerPos.x + Math.cos(angle) * dist, -138, 138);
     const pz = THREE.MathUtils.clamp(playerPos.z + Math.sin(angle) * dist, -138, 138);
+    phantomBaseY = 0;
     phantomGroup.position.set(px, 0, pz);
   }
 
@@ -147,11 +158,23 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
 
   function resetThreats() {
     phantomActive = false;
+    phantomBaseY = 0;
+    phantomOpacity = 1;
+    phantomRig.setOpacity(1);
+    hidingPatrolSpotId = null;
+    hidingVisitPhase = null;
+    hidingVisitTimer = 0;
+    nextPassDir = 1;
+    patrolDir = 1;
+    patrolOffset = 0;
+    glanceTimer = 0;
+    passTriggered = false;
     phantomGroup.visible = false;
     whisperCooldown = 0;
     safeTimer = 2.5;
     gameState.caughtExposure = 0;
     gameState.horrorIntensity = 0;
+    gameState.nearestThreatDist = 999;
     guards.forEach((g, idx) => {
       g.group.position.copy(routes[idx].waypoints[0]);
       g.wpIndex = 1;
@@ -162,7 +185,7 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
   // Exact 2D slab-method segment vs wall AABB check so buildings block guard vision
   // while low props and water boundaries do not
   function segmentBlockedByBuilding(x1, z1, x2, z2) {
-    return segmentBlockedByWalls(x1, z1, x2, z2, worldData.colliders);
+    return segmentBlockedByWalls(x1, z1, x2, z2, worldData.colliders, 1.25);
   }
 
   /** The first time Pak Mat catches the player, he wants an explanation instead. */
@@ -198,7 +221,7 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
           ? 'Escaped Phantom (-0.5% battery). Shine your torch directly at it to freeze it!'
           : 'Returned to last checkpoint (5s safe grace). Avoid yellow guard cones!';
       notifyState();
-    }, 1500);
+    }, 900);
   }
 
   /** Nobody can catch the player during a conversation, or just after it. */
@@ -253,7 +276,16 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
 
       let guardSeesPlayer = false;
       const ignoresPlayer = g === pakMat && isPakMatFriendly(gameState.choices);
-      if (canCatch && !ignoresPlayer && gameState.mode === 'story' && pDist < sightRange && pDist > 0.25) {
+      const playerOnUpperFloor = playerPos.y > 2.2;
+      if (
+        canCatch &&
+        !ignoresPlayer &&
+        !gameState.isHiding &&
+        !playerOnUpperFloor &&
+        gameState.mode === 'story' &&
+        pDist < sightRange &&
+        pDist > 0.25
+      ) {
         const fx = Math.sin(g.group.rotation.y);
         const fz = Math.cos(g.group.rotation.y);
         const dot = (fx * pdx + fz * pdz) / pDist;
@@ -333,7 +365,7 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
           g.group.position.z + vz * dt,
           0.45,
           worldData.colliders,
-          { maxStep: 0.22, passes: 4 }
+          { maxStep: 0.22, passes: 4, y: 0 }
         );
         g.group.position.x = gx;
         g.group.position.z = gz;
@@ -359,8 +391,16 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
       g.bodyPivot.position.y = 0.90 + Math.abs(Math.cos(cycle)) * (isChasing ? 0.04 : 0.02);
       g.bodyPivot.rotation.x = isChasing ? 0.1 : 0.02;
 
-      // Physical grab only if already heavily exposed during chase
-      if (canCatch && isChasing && pDist < 0.85 && gameState.caughtExposure > 1.2 && !gameState.isCaughtScreen) {
+      // Physical grab only if already heavily exposed during chase and not hiding
+      if (
+        canCatch &&
+        !gameState.isHiding &&
+        playerPos.y <= 2.2 &&
+        isChasing &&
+        pDist < 0.85 &&
+        gameState.caughtExposure > 1.2 &&
+        !gameState.isCaughtScreen
+      ) {
         catchBy(g, playerPos);
         return;
       }
@@ -397,59 +437,273 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
         audio.playCreepyWhisper();
       }
 
-      const fdx = playerPos.x - phantomGroup.position.x;
-      const fdz = playerPos.z - phantomGroup.position.z;
-      phantomDist = Math.hypot(fdx, fdz);
+      const activeSpot = gameState.isHiding
+        ? worldData.hideSpots?.get(gameState.activeHideSpot)
+        : null;
 
-      // Check if player's phone torchlight is shining directly at the Phantom
       let stunnedByLight = false;
-      if (gameState.torchOn && gameState.battery > 0 && phantomDist < 20 && playerLookDir) {
-        const toPhantomX = (phantomGroup.position.x - playerPos.x) / (phantomDist || 1);
-        const toPhantomZ = (phantomGroup.position.z - playerPos.z) / (phantomDist || 1);
-        const dotLook = playerLookDir.x * toPhantomX + playerLookDir.z * toPhantomZ;
-        if (dotLook > 0.72) {
-          stunnedByLight = true;
+      let isGlancingAtLocker = false;
+
+      if (activeSpot) {
+        // Compute sightline-anchored left-to-right patrol corridor from locker camera basis
+        const lx = activeSpot.lookAt.x - activeSpot.camPos.x;
+        const lz = activeSpot.lookAt.z - activeSpot.camPos.z;
+        const lLen = Math.hypot(lx, lz) || 1;
+        const fwdX = lx / lLen;
+        const fwdZ = lz / lLen;
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
+
+        const isCompactSpot = activeSpot.id === 'guardhouse';
+        const fwdDist = isCompactSpot ? 2.55 : 3.65;
+        const halfSpan = isCompactSpot ? 1.45 : 4.25;
+        const centerX = activeSpot.camPos.x + fwdX * fwdDist;
+        const centerZ = activeSpot.camPos.z + fwdZ * fwdDist;
+        const targetFloorY = activeSpot.exitPos.y;
+
+        if (hidingPatrolSpotId !== activeSpot.id) {
+          hidingPatrolSpotId = activeSpot.id;
+          glanceTimer = 0;
+          passTriggered = false;
+
+          const startDist = Math.hypot(
+            phantomGroup.position.x - centerX,
+            phantomGroup.position.z - centerZ
+          );
+
+          if (startDist <= 22) {
+            // Already nearby: glide smoothly onto the nearer end and sweep once
+            const relX = phantomGroup.position.x - centerX;
+            const relZ = phantomGroup.position.z - centerZ;
+            const projRight = relX * rightX + relZ * rightZ;
+            patrolDir = projRight >= 0 ? -1 : 1;
+            patrolOffset = patrolDir > 0 ? -halfSpan : halfSpan;
+            hidingVisitPhase = 'approach';
+            phantomGroup.visible = true;
+          } else {
+            // Currently far across campus: give a brief calm window before its first visit
+            hidingVisitPhase = 'cooldown';
+            hidingVisitTimer = 7 + Math.random() * 5;
+            phantomOpacity = 0;
+            phantomRig.setOpacity(0);
+            phantomGroup.visible = false;
+          }
+        }
+
+        if (hidingVisitPhase === 'cooldown') {
+          phantomGroup.visible = false;
+          phantomOpacity = 0;
+          phantomRig.setOpacity(0);
+          hidingVisitTimer -= dt;
+          phantomDist = 999;
+
+          if (hidingVisitTimer <= 0) {
+            // Spawn smoothly at the edge of the locker sightline and fade in for 1 pass
+            patrolDir = nextPassDir;
+            patrolOffset = patrolDir > 0 ? -halfSpan : halfSpan;
+            phantomBaseY = targetFloorY;
+            phantomGroup.position.set(
+              centerX + rightX * patrolOffset,
+              targetFloorY,
+              centerZ + rightZ * patrolOffset
+            );
+            phantomGroup.rotation.y = Math.atan2(rightX * patrolDir, rightZ * patrolDir);
+            phantomOpacity = 0;
+            phantomRig.setOpacity(0);
+            phantomGroup.visible = true;
+            glanceTimer = 0;
+            passTriggered = false;
+            hidingVisitPhase = 'approach';
+          }
+        } else {
+          // Smoothly glide elevation to match hiding locker floor (supports 2F lockers!)
+          phantomBaseY = THREE.MathUtils.lerp(phantomBaseY, targetFloorY, Math.min(1, dt * 3.8));
+          phantomGroup.visible = true;
+
+          if (hidingVisitPhase === 'approach') {
+            phantomOpacity = Math.min(1, phantomOpacity + dt * 1.4);
+            phantomRig.setOpacity(phantomOpacity);
+
+            const goalX = centerX + rightX * patrolOffset;
+            const goalZ = centerZ + rightZ * patrolOffset;
+            const gx = goalX - phantomGroup.position.x;
+            const gz = goalZ - phantomGroup.position.z;
+            const gDist = Math.hypot(gx, gz);
+
+            if (gDist > 0.35) {
+              const approachSpeed = gDist > 12 ? 8.2 : 4.2;
+              phantomGroup.position.x += (gx / gDist) * Math.min(gDist, approachSpeed * dt);
+              phantomGroup.position.z += (gz / gDist) * Math.min(gDist, approachSpeed * dt);
+              const moveYaw = Math.atan2(gx, gz);
+              let dy = moveYaw - phantomGroup.rotation.y;
+              while (dy > Math.PI) dy -= Math.PI * 2;
+              while (dy < -Math.PI) dy += Math.PI * 2;
+              phantomGroup.rotation.y += dy * Math.min(1, dt * 6.5);
+            } else if (phantomOpacity >= 0.9) {
+              hidingVisitPhase = 'pass';
+            }
+          } else if (hidingVisitPhase === 'pass') {
+            phantomOpacity = Math.min(1, phantomOpacity + dt * 2.0);
+            phantomRig.setOpacity(phantomOpacity);
+
+            if (glanceTimer > 0) {
+              glanceTimer = Math.max(0, glanceTimer - dt);
+              isGlancingAtLocker = true;
+            }
+
+            const basePaceSpeed = isCompactSpot ? 1.35 : 2.25;
+            const stepSpeed = isGlancingAtLocker ? basePaceSpeed * 0.22 : basePaceSpeed;
+            patrolOffset += patrolDir * stepSpeed * dt;
+
+            // Trigger brief eerie glance + audio/BPM tension cues once across center
+            if (!passTriggered && Math.abs(patrolOffset) < 0.38) {
+              passTriggered = true;
+              glanceTimer = 0.72;
+              isGlancingAtLocker = true;
+
+              gameState.hideBpm = Math.min(162, gameState.hideBpm + 11);
+              gameState.hideBeatPulse = 1.0;
+              gameState.hideShakeNonce = (gameState.hideShakeNonce || 0) + 1;
+
+              if (whisperCooldown <= 0) {
+                whisperCooldown = 9;
+                audio.playCreepyWhisper();
+              }
+              notifyState();
+            }
+
+            const targetX = centerX + rightX * patrolOffset;
+            const targetZ = centerZ + rightZ * patrolOffset;
+            phantomGroup.position.x = THREE.MathUtils.lerp(phantomGroup.position.x, targetX, Math.min(1, dt * 8));
+            phantomGroup.position.z = THREE.MathUtils.lerp(phantomGroup.position.z, targetZ, Math.min(1, dt * 8));
+
+            const desiredYaw = isGlancingAtLocker
+              ? Math.atan2(activeSpot.camPos.x - phantomGroup.position.x, activeSpot.camPos.z - phantomGroup.position.z)
+              : Math.atan2(rightX * patrolDir, rightZ * patrolDir);
+            let dy = desiredYaw - phantomGroup.rotation.y;
+            while (dy > Math.PI) dy -= Math.PI * 2;
+            while (dy < -Math.PI) dy += Math.PI * 2;
+            phantomGroup.rotation.y += dy * Math.min(1, dt * (isGlancingAtLocker ? 9.5 : 5.5));
+
+            // Finish single pass cleanly at opposite edge -> fade out & relocate far away
+            if ((patrolDir > 0 && patrolOffset >= halfSpan) || (patrolDir < 0 && patrolOffset <= -halfSpan)) {
+              hidingVisitPhase = 'fade_out';
+            }
+          } else if (hidingVisitPhase === 'fade_out') {
+            // Drift gently onward while dissolving completely (cloak, veil, eyes, light)
+            const driftSpeed = isCompactSpot ? 0.65 : 1.05;
+            patrolOffset += patrolDir * driftSpeed * dt;
+            phantomGroup.position.x = THREE.MathUtils.lerp(
+              phantomGroup.position.x,
+              centerX + rightX * patrolOffset,
+              Math.min(1, dt * 5)
+            );
+            phantomGroup.position.z = THREE.MathUtils.lerp(
+              phantomGroup.position.z,
+              centerZ + rightZ * patrolOffset,
+              Math.min(1, dt * 5)
+            );
+
+            phantomOpacity = Math.max(0, phantomOpacity - dt * 0.72);
+            phantomRig.setOpacity(phantomOpacity);
+
+            if (phantomOpacity <= 0) {
+              phantomGroup.visible = false;
+              relocatePhantomFar(activeSpot.camPos, 42, 55);
+              nextPassDir *= -1;
+              hidingVisitTimer = 18 + Math.random() * 12;
+              hidingVisitPhase = 'cooldown';
+              glanceTimer = 0;
+              passTriggered = false;
+            }
+          }
+
+          if (hidingVisitPhase !== 'cooldown') {
+            const fdx = activeSpot.camPos.x - phantomGroup.position.x;
+            const fdz = activeSpot.camPos.z - phantomGroup.position.z;
+            const fdy = activeSpot.exitPos.y - phantomBaseY;
+            phantomDist = Math.hypot(fdx, fdz, fdy);
+          }
+        }
+      } else {
+        // Exit hiding cleanly: restore full visibility & resume chasing from live position
+        if (phantomOpacity < 1) {
+          phantomOpacity = 1;
+          phantomRig.setOpacity(1);
+        }
+        phantomGroup.visible = true;
+        hidingPatrolSpotId = null;
+        hidingVisitPhase = null;
+        glanceTimer = 0;
+        passTriggered = false;
+
+        const fdx = playerPos.x - phantomGroup.position.x;
+        const fdz = playerPos.z - phantomGroup.position.z;
+        phantomDist = Math.hypot(fdx, fdz);
+        phantomBaseY = THREE.MathUtils.lerp(phantomBaseY, playerPos.y, Math.min(1, dt * 2.5));
+
+        // Check if player's phone torchlight is shining directly at the Phantom
+        if (gameState.torchOn && gameState.battery > 0 && phantomDist < 20 && playerLookDir) {
+          const toPhantomX = (phantomGroup.position.x - playerPos.x) / (phantomDist || 1);
+          const toPhantomZ = (phantomGroup.position.z - playerPos.z) / (phantomDist || 1);
+          const dotLook = playerLookDir.x * toPhantomX + playerLookDir.z * toPhantomZ;
+          if (dotLook > 0.72) {
+            stunnedByLight = true;
+          }
+        }
+
+        // Refusing to help Daniel makes him faster
+        const anger = gameState.choices.daniel_terminal === 'refuse' ? 1.4 : 1;
+        const phantomSpeed = !canCatch
+          ? 0.15
+          : stunnedByLight
+          ? 0.15
+          : (gameState.torchOn && gameState.battery > 0 ? 1.65 : 2.35) * anger;
+
+        if (phantomDist > 0.4) {
+          phantomGroup.position.x += (fdx / phantomDist) * phantomSpeed * dt;
+          phantomGroup.position.z += (fdz / phantomDist) * phantomSpeed * dt;
+          phantomGroup.rotation.y = Math.atan2(fdx, fdz);
         }
       }
 
-      const anger = gameState.choices.daniel_terminal === 'refuse' ? 1.4 : 1;
-      const phantomSpeed = !canCatch
-        ? 0.2
-        : stunnedByLight
-        ? 0.15
-        : (gameState.torchOn && gameState.battery > 0 ? 1.65 : 2.35) * anger;
-
-      if (phantomDist > 0.4) {
-        phantomGroup.position.x += (fdx / phantomDist) * phantomSpeed * dt;
-        phantomGroup.position.z += (fdz / phantomDist) * phantomSpeed * dt;
-        phantomGroup.rotation.y = Math.atan2(fdx, fdz);
-      }
-
-      // Eerie floating hover, robe sway, reaching arms & light stun flicker
-      phantomGroup.position.y = Math.sin(elapsed * 3.0) * 0.16;
+      // Eerie floating hover, robe sway, reaching arms & fade-scaled aura flicker
+      phantomGroup.position.y = phantomBaseY + Math.sin(elapsed * 3.0) * 0.16;
       phantomRig.mantle.rotation.y = Math.sin(elapsed * 1.4) * 0.2;
       phantomRig.leftArm.rotation.x = -0.55 + Math.sin(elapsed * 2.2) * 0.14;
       phantomRig.rightArm.rotation.x = -0.55 + Math.cos(elapsed * 2.2) * 0.14;
-      phantomLight.intensity = stunnedByLight
+      const baseAura = isGlancingAtLocker
+        ? 0.7 + Math.abs(Math.sin(elapsed * 28)) * 3.7
+        : stunnedByLight
         ? Math.sin(elapsed * 35) > 0 ? 0.5 : 3.2
         : 2.6;
+      phantomLight.intensity = baseAura * phantomOpacity;
 
       if (whisperCooldown > 0) whisperCooldown -= dt;
-      if (phantomDist < 16 && whisperCooldown <= 0 && !gameState.voiceSubtitle) {
+      if (!activeSpot && phantomDist < 16 && whisperCooldown <= 0 && !gameState.voiceSubtitle) {
         whisperCooldown = 16;
         audio.playCreepyWhisper();
         gameState.voiceSubtitle = WHISPERS[Math.floor(Math.random() * WHISPERS.length)];
         notifyState();
       }
 
-      if (canCatch && phantomDist < 1.05) {
+      if (canCatch && !gameState.isHiding && phantomDist < 1.05) {
         triggerCaught('1998 Phantom', playerPos);
         return;
       }
     } else if (phantomActive) {
       phantomActive = false;
       phantomGroup.visible = false;
+      phantomOpacity = 1;
+      phantomRig.setOpacity(1);
+      hidingPatrolSpotId = null;
+      hidingVisitPhase = null;
+      glanceTimer = 0;
+      passTriggered = false;
     }
+
+    // Track nearest threat distance for hiding heartbeat adrenaline
+    gameState.nearestThreatDist = Math.min(minDist, phantomDist);
 
     // Horror Intensity & Heartbeat Pulse
     const phantomFear =
@@ -463,7 +717,8 @@ export function createGuardsSystem(scene, worldData, { onCaughtRespawn, onMeetPa
       Math.min(1, dt * 4)
     );
 
-    if (gameState.horrorIntensity > 0.16) {
+    // While hiding, the dedicated BPM heartbeat minigame drives audio pulse cleanly
+    if (!gameState.isHiding && gameState.horrorIntensity > 0.16) {
       const interval = THREE.MathUtils.lerp(1.05, 0.42, gameState.horrorIntensity);
       heartbeatTimer += dt;
       if (heartbeatTimer >= interval) {

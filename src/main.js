@@ -105,6 +105,15 @@ async function enterGame(prepare) {
       bike.position.copy(bike.home);
       bike.mesh.rotation.y = 0;
     }
+    if (worldData.doors) {
+      for (const door of worldData.doors.values()) {
+        door.isOpen = false;
+        door.currentAngle = 0;
+        door.targetAngle = 0;
+        door.pivot.rotation.y = 0;
+        door.collider.enabled = true;
+      }
+    }
     guardsSystem.resetThreats();
     player.respawnAtCheckpoint();
     if (position) player.placeAt(position);
@@ -163,6 +172,8 @@ const hud = createHudUI(appEl, worldData, {
   onMobileJump: () => player?.triggerJump(),
   onMobileBike: () => player?.toggleBicycle(),
   onAnswerCall: () => player?.answerCall(),
+  onBreathPulse: () => player?.attemptBreathPulse(),
+  onExitHide: () => player?.exitHidingSpot(false),
 });
 
 player = createPlayerController(scene, camera, renderer.domElement, worldData, {
@@ -196,6 +207,7 @@ subscribeState(() => {
     gameState.hasKeycard,
     gameState.powerBankCollected,
     gameState.collectibles.length,
+    gameState.usedChargerIds.length,
   ].join('|');
   if (milestone !== lastMilestone) {
     lastMilestone = milestone;
@@ -232,7 +244,7 @@ async function bootstrap() {
 
   for (const [pct, text] of stages) {
     hud.setLoadingProgress(pct, text);
-    await new Promise((r) => window.setTimeout(r, 240));
+    await new Promise((r) => window.setTimeout(r, 110));
   }
 
   gameState.screen = 'title';
@@ -267,7 +279,11 @@ function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   const elapsed = clock.elapsedTime;
 
-  worldData.updateWorld(elapsed, camera);
+  worldData.updateWorld(
+    elapsed,
+    camera,
+    gameState.screen === 'playing' ? player.playerGroup.position : null
+  );
 
   if (gameState.screen === 'playing') {
     const activePlay =
@@ -333,7 +349,7 @@ function tick() {
       }
 
       hudTickAccum += dt;
-      if (hudTickAccum >= 0.14) {
+      if (hudTickAccum >= 0.08) {
         hudTickAccum = 0;
         hud.syncUI();
       }
@@ -346,12 +362,15 @@ function tick() {
       player.playerGroup.position,
       player.getLookDirection()
     );
+    hud.updateHideMiniGame();
+    hud.updateWorldPrompt(player.getActiveInteractTarget(), camera, elapsed);
     hud.renderMinimap(
       player.playerGroup.position,
       player.playerGroup.rotation.y,
       guardsSystem.guards
     );
   } else {
+    hud.updateWorldPrompt(null, camera, elapsed);
     // Cinematic slow orbiting camera over the night campus for Loading/Title/Ending
     player.playerGroup.visible = false;
     const angle = elapsed * 0.085;

@@ -26,6 +26,15 @@ import {
   buildStreetLamp,
   buildTrashBin,
 } from './props.js';
+import { batchStaticMeshes } from './staticBatch.js';
+import { createInteriorSystem } from './interiors.js';
+import { buildCampusLivingDetails } from './interiorProps.js';
+
+const ITEM_LABEL_RANGE = 5; // metres
+const PLACE_LABEL_RANGE = 45; // metres
+const PLACE_LABEL_WIDTH = 10; // labels at least this wide are building names
+const LABEL_FLOOR_RANGE = 2.8; // metres; hides item labels on another storey
+const LABEL_POP_SPEED = 7; // higher = faster pop-up
 
 /**
  * Builds the realistic 300m x 300m Campus Escape UPM tropical modern campus
@@ -49,6 +58,16 @@ export function buildCampusWorld(scene, renderer = null) {
   const windowMaterials = [];
   const swayingTrees = [];
   const buildingsMeta = [];
+  const walkSurfaces = [
+    // Timber Lake Bridge elevated deck
+    { minX: 67.0, maxX: 109.0, minZ: -6.5, maxZ: -1.5, y: 0.48, ceilingY: null },
+    // FSKTM Computer Lab ceiling band for smooth interior camera clamping
+    { minX: -52.0, maxX: -32.0, minZ: -50.0, maxZ: -34.0, y: 0, ceilingY: 4.35 },
+    { minX: -64.0, maxX: -52.0, minZ: -48.0, maxZ: -36.0, y: 0, ceilingY: 4.35 },
+  ];
+  const doors = new Map();
+  const hideSpots = new Map();
+  const chargers = new Map();
 
   // Shared Architectural Material Helpers
   const concreteWallMat = new THREE.MeshStandardMaterial({
@@ -260,17 +279,54 @@ export function buildCampusWorld(scene, renderer = null) {
     sprite.position.set(x, y, z);
     sprite.scale.set(scaleW, scaleH, 1);
     worldGroup.add(sprite);
-    worldLabels.push({ sprite, width: scaleW, height: scaleH });
+    const isPlace = scaleW >= PLACE_LABEL_WIDTH;
+    if (!isPlace) {
+      // Item labels sit close to walls, so draw them on top instead of being cut off
+      mat.depthTest = false;
+      sprite.renderOrder = 10;
+    }
+    sprite.visible = false;
+    worldLabels.push({ sprite, width: scaleW, height: scaleH, isPlace, shown: 0 });
     return sprite;
   }
 
-  // Shrinks labels as the camera gets close, so a sign never fills the screen.
-  function updateLabels(camera) {
-    for (const { sprite, width, height } of worldLabels) {
+  // Labels pop up when the player is near: every building name in range, but only the closest
+  // item. playerPos is null outside a game, where only building names are shown.
+  let lastLabelTime = 0;
+  function updateLabels(elapsed, camera, playerPos) {
+    const step = Math.min(0.05, elapsed - lastLabelTime) * LABEL_POP_SPEED;
+    lastLabelTime = elapsed;
+
+    const distanceTo = ({ sprite }) =>
+      Math.hypot(sprite.position.x - playerPos.x, sprite.position.z - playerPos.z);
+    let nearestItem = null;
+    if (playerPos) {
+      let nearestDist = ITEM_LABEL_RANGE;
+      for (const label of worldLabels) {
+        if (label.isPlace) continue;
+        if (Math.abs(label.sprite.position.y - (playerPos.y + 2)) > LABEL_FLOOR_RANGE) continue;
+        const dist = distanceTo(label);
+        if (dist < nearestDist) {
+          nearestDist = dist;
+          nearestItem = label;
+        }
+      }
+    }
+
+    for (const label of worldLabels) {
+      const { sprite, width, height, isPlace } = label;
+      const wanted = isPlace
+        ? !playerPos || distanceTo(label) < PLACE_LABEL_RANGE
+        : label === nearestItem;
+      label.shown = THREE.MathUtils.clamp(label.shown + (wanted ? step : -step), 0, 1);
+      sprite.visible = label.shown > 0;
+      if (!sprite.visible) continue;
+
+      // Shrinks labels as the camera gets close, so a sign never fills the screen.
       const dist = camera.position.distanceTo(sprite.position);
-      const k = Math.min(1, dist / (width * 3));
+      const k = Math.min(1, dist / (width * 3)) * (0.7 + 0.3 * label.shown);
       sprite.scale.set(width * k, height * k, 1);
-      sprite.material.opacity = THREE.MathUtils.smoothstep(dist, 1.5, 3);
+      sprite.material.opacity = label.shown * THREE.MathUtils.smoothstep(dist, 1.5, 3);
     }
   }
 
@@ -467,17 +523,13 @@ export function buildCampusWorld(scene, renderer = null) {
   addZebra(0, 70, 'x');
   addZebra(0, 128, 'x');
 
-  // Sidewalk paved walkways to buildings
+  // Paved aprons (the path to each building's door is in interiorProps.js)
   function addWalkway(w, d, x, z) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, d), pavingMat);
-    m.position.set(x, 0.05, z);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), pavingMat);
+    m.position.set(x, 0.03, z);
     m.receiveShadow = true;
     worldGroup.add(m);
   }
-  addWalkway(4.2, 36, -42, -18);
-  addWalkway(4.2, 36, 52, -18);
-  addWalkway(4.2, 32, -58, 18);
-  addWalkway(4.2, 32, 50, 18);
   // Central Main Hall plaza apron
   addWalkway(38, 12, 0, -56);
 
@@ -838,19 +890,34 @@ export function buildCampusWorld(scene, renderer = null) {
   });
   addWorldLabel('1998 Plaque', 'Press E to Read', 2.8, 3.0, -59.6, '#fbbf24', 4.6, 1.3);
 
-  // 7. SULTAN ABDUL SAMAD-INSPIRED LIBRARY (Brick Masonry + Open Colonnaded West Porch!)
-  // Solid brick body placed at x=[45.2..64] so the west colonnaded porch at x=[40..45.2] is walkable for the 1998 Library Card!
-  addBox(18.8, 9.4, 20, 54.6, 4.7, -45, '#9f5240', { material: brickWallMat, collide: true, castShadow: true });
-  // Open covered porch slab + columns on west side
-  addBox(5.6, 0.32, 20.4, 42.6, 0.16, -45, '#64748b', { material: concreteTrimMat });
+  // 7. SULTAN ABDUL SAMAD-INSPIRED LIBRARY (2-Storey Enterable Interior + Open West Porch!)
+  const beforeInteriors = worldGroup.children.length;
+  createInteriorSystem(worldGroup, {
+    colliders,
+    interactables,
+    walkSurfaces,
+    doors,
+    hideSpots,
+    chargers,
+    addBox,
+    addWorldLabel,
+    concreteWallMat,
+    concreteTrimMat,
+    darkTrimMat,
+    brickWallMat,
+    timberMat,
+  });
+  const interiorObjects = worldGroup.children.slice(beforeInteriors);
+  // Open covered porch slab + columns on west side (flush with road walkway)
+  addBox(5.6, 0.06, 20.4, 42.6, 0.03, -45, '#64748b', { material: concreteTrimMat });
   addColonnadePillars(40.6, -45, 16, 4.8, 4, 'x', brickWallMat);
   // Second-floor porch soffit overhanging walkable porch
   addBox(5.6, 4.6, 20, 42.6, 7.1, -45, '#9f5240', { material: brickWallMat, castShadow: true });
   // Library reading windows glowing warm amber
   const libWinMat = makeWindowMat('#ffcf75', 0.85);
-  addWindowStrip(52, 7.0, -34.9, 20, 2.5, 'z', 5, libWinMat);
-  addWindowStrip(52, 7.0, -55.1, 20, 2.5, 'z', 5, libWinMat);
-  addWindowStrip(52, 3.0, -34.9, 14, 2.2, 'z', 3, libWinMat);
+  addWindowStrip(52, 7.0, -34.62, 20, 2.5, 'z', 5, libWinMat);
+  addWindowStrip(52, 7.0, -55.38, 20, 2.5, 'z', 5, libWinMat);
+  addWindowStrip(54.5, 3.0, -34.62, 14, 2.2, 'z', 3, libWinMat);
   addWindowStrip(39.72, 7.0, -45, 17, 2.5, 'x', 4, libWinMat);
   addPitchedHipRoof(52, 9.4, -45, 24, 20, 4.6, terracottaRoofMat, 2.2);
 
@@ -859,47 +926,50 @@ export function buildCampusWorld(scene, renderer = null) {
   worldGroup.add(libPorchLight);
 
   buildingsMeta.push({ name: 'Library', x: 52, z: -45, w: 24, d: 20, color: '#14b8a6' });
-  addWorldLabel('University Library', 'Perpustakaan Sultan Abdul Samad', 52, 16.5, -45, '#14b8a6', 17, 4.3);
+  addWorldLabel('University Library', '2 Storeys · Enter West Door (E)', 52, 16.5, -45, '#14b8a6', 17, 4.3);
   addGroundShadow(worldGroup, 52, -45, 32, 27, 0.36);
 
-  // 8. LECTURE HALL (Tropical Concrete Academic Block)
-  addBox(28, 7.8, 22, -58, 3.9, 34, '#7d838f', { material: concreteWallMat, collide: true, castShadow: true });
-  addBox(30, 0.4, 24, -58, 4.2, 34, '#4b5563', { material: concreteTrimMat });
+  // 8. LECTURE HALL (2-Storey Enterable Tropical Concrete Academic Block)
+  // Exterior cornice overhang bands (hollow center so stairwell opens cleanly to 2nd floor!)
+  addBox(30, 0.4, 1.2, -58, 4.2, 22.8, '#4b5563', { material: concreteTrimMat });
+  addBox(30, 0.4, 1.2, -58, 4.2, 45.2, '#4b5563', { material: concreteTrimMat });
+  addBox(1.2, 0.4, 24, -72.2, 4.2, 34, '#4b5563', { material: concreteTrimMat });
+  addBox(1.2, 0.4, 24, -43.8, 4.2, 34, '#4b5563', { material: concreteTrimMat });
   const lecWinMat = makeWindowMat('#bae6fd', 0.5);
-  addWindowStrip(-58, 5.9, 22.9, 24, 2.1, 'z', 6, lecWinMat);
-  addWindowStrip(-58, 5.9, 45.1, 24, 2.1, 'z', 6, lecWinMat);
-  addWindowStrip(-43.9, 5.9, 34, 18, 2.1, 'x', 4, lecWinMat);
+  addWindowStrip(-58, 5.9, 22.62, 24, 2.1, 'z', 6, lecWinMat);
+  addWindowStrip(-58, 5.9, 45.38, 24, 2.1, 'z', 6, lecWinMat);
+  addWindowStrip(-43.62, 5.9, 34, 18, 2.1, 'x', 4, lecWinMat);
   addPitchedHipRoof(-58, 7.8, 34, 28, 22, 4.2, metalRoofMat, 2.0);
   // Entrance canopy facing East road
   addBox(3.8, 0.28, 10, -42.5, 3.5, 34, '#334155');
   addColonnadePillars(-41.1, 34, 8, 3.4, 2, 'x');
   buildingsMeta.push({ name: 'Lecture Hall', x: -58, z: 34, w: 28, d: 22, color: '#a855f7' });
-  addWorldLabel('Lecture Hall', 'Dewan Kuliah · Academic Block', -58, 14.5, 34, '#c084fc', 16, 4.2);
+  addWorldLabel('Lecture Hall', '2 Storeys · Enter East Door (E)', -58, 14.5, 34, '#c084fc', 16, 4.2);
   addGroundShadow(worldGroup, -58, 34, 35, 29, 0.36);
 
-  // 9. CAFETERIA PAVILION (Warm Tropical Food Court + Outdoor Seating + Crates)
-  addBox(24, 4.8, 18, 50, 2.4, 32, '#8b7a6b', { material: concreteWallMat, collide: true, castShadow: true });
+  // 9. CAFETERIA PAVILION (Enterable Food Court + Outdoor Seating + Crates)
   const cafeWinMat = makeWindowMat('#ffd27d', 0.92);
-  addWindowStrip(50, 2.7, 41.08, 20, 2.4, 'z', 5, cafeWinMat);
+  addWindowStrip(43.2, 2.7, 41.36, 7.5, 2.2, 'z', 2, cafeWinMat);
+  addWindowStrip(56.8, 2.7, 41.36, 7.5, 2.2, 'z', 2, cafeWinMat);
   addPitchedHipRoof(50, 4.8, 32, 24, 18, 4.4, terracottaRoofMat, 2.8);
-  // Outdoor covered terrace apron + wooden tables & benches
+  // Outdoor covered terrace apron + wooden tables & benches (center lane kept open for doorway!)
   addWalkway(26, 10, 50, 44);
-  for (const cx of [44, 50, 56]) {
+  for (const cx of [43, 57]) {
     const table = addBox(2.4, 0.1, 1.3, cx, 0.78, 45, '#7c5337', { material: timberMat, castShadow: true });
     table.receiveShadow = true;
     addBox(2.2, 0.72, 1.0, cx, 0.36, 45, '#334155', { collide: true, kind: 'prop' });
     buildParkBench(worldGroup, cx, 43.7, 0, colliders);
     buildParkBench(worldGroup, cx, 46.3, Math.PI, colliders);
   }
-  // Maintenance crates outside Cafeteria on the east side, with the Old Floppy Disk on top
-  addBox(1.4, 1.0, 1.4, 63.6, 0.5, 39, '#6d4c33', { material: timberMat, collide: true, kind: 'prop', castShadow: true });
-  addBox(1.1, 0.85, 1.1, 63.7, 0.42, 37.5, '#5c3f2a', { material: timberMat, collide: true, kind: 'prop' });
+  // Maintenance crates inside southeast corner of Cafeteria near Old Floppy Disk ([56, 1.15, 39])
+  addBox(1.4, 0.95, 1.4, 56, 0.475, 39.2, '#6d4c33', { material: timberMat, collide: true, kind: 'prop', castShadow: true });
+  addBox(1.1, 0.85, 1.1, 57.5, 0.425, 39.5, '#5c3f2a', { material: timberMat, collide: true, kind: 'prop' });
 
   const cafeLight = new THREE.PointLight('#ffcf75', 2.6, 26, 1.35);
   cafeLight.position.set(50, 4.6, 42);
   worldGroup.add(cafeLight);
   buildingsMeta.push({ name: 'Cafeteria', x: 50, z: 32, w: 24, d: 18, color: '#f59e0b' });
-  addWorldLabel('Cafeteria', 'Kafeteria · Check Crates Outside', 50, 11.8, 32, '#f59e0b', 16, 4.2);
+  addWorldLabel('Cafeteria', 'Enter South Door (E) · Floppy Inside', 50, 11.8, 32, '#f59e0b', 16, 4.2);
   addGroundShadow(worldGroup, 50, 32, 32, 26, 0.35);
 
   // 10. RIPPLING REFLECTIVE LAKE & TIMBER BRIDGE
@@ -955,9 +1025,7 @@ export function buildCampusWorld(scene, renderer = null) {
   addBox(2.6, 6.8, 2.6, 7.8, 3.4, 136, '#9f5240', { material: brickWallMat, collide: true, castShadow: true });
   addBox(19.5, 1.6, 2.9, 0, 7.3, 136, '#1e293b', { material: darkTrimMat, castShadow: true });
   addPitchedHipRoof(0, 8.1, 136, 19, 3.4, 1.8, terracottaRoofMat, 1.0);
-  // Security Guardhouse beside Main Gate
-  addBox(4.4, 3.1, 3.8, -11.4, 1.55, 137.2, '#94a3b8', { material: concreteWallMat, collide: true, castShadow: true });
-  addWindowStrip(-11.4, 1.9, 135.25, 3.2, 1.2, 'z', 2, makeWindowMat('#ffd27d', 0.9));
+  // Security Guardhouse beside Main Gate (hollow enterable booth built in interiors.js)
   addPitchedHipRoof(-11.4, 3.1, 137.2, 4.4, 3.8, 1.4, terracottaRoofMat, 0.9);
   const gateBarrier = addBox(12.8, 2.4, 0.35, 0, 1.2, 136, '#dc2626', {
     collide: true,
@@ -1140,15 +1208,56 @@ export function buildCampusWorld(scene, renderer = null) {
   ];
   const updateFireflies = buildFireflies(worldGroup, fireflyAnchors);
 
+  // 19. FRIENDLY NPCs, REALISTIC ANIMATED INTERIOR PROPS & FLUSH DOOR-TO-ROAD WALKWAYS
+  const beforeProps = worldGroup.children.length;
+  const updateLivingDetails = buildCampusLivingDetails({
+    worldGroup,
+    colliders,
+    interactables,
+    addWorldLabel,
+  });
+  // Only the moon casts shadows, and it cannot reach furniture under a roof
+  const indoorProps = worldGroup.children.slice(beforeProps);
+  indoorProps.forEach((prop) => prop.traverse((part) => { part.castShadow = false; }));
+  batchStaticMeshes(worldGroup, [...interiorObjects, ...indoorProps]);
+
+  let lastElapsed = 0;
+
   // Per-frame world updates (doors, flickering lamps, power grid glow, water ripples, wind sway)
-  function updateWorld(elapsed, camera) {
-    updateLabels(camera);
+  function updateWorld(elapsed, camera, playerPos) {
+    const dt = Math.min(0.05, Math.max(0.001, elapsed - lastElapsed));
+    lastElapsed = elapsed;
+
+    updateLabels(elapsed, camera, playerPos);
 
     // A new game has a new code, so the whiteboard is written again
     if (boardPuzzles !== gameState.puzzles) {
       boardPuzzles = gameState.puzzles;
       wbMesh.material.map.dispose();
       wbMesh.material.map = createWhiteboardTexture(boardPuzzles);
+    }
+
+    // Smoothly animate swinging hinged doors & sync closed collider state
+    for (const door of doors.values()) {
+      door.targetAngle = door.isOpen ? door.openAngle : 0;
+      const diff = door.targetAngle - door.currentAngle;
+      if (Math.abs(diff) > 0.015) {
+        door.currentAngle += diff * Math.min(1, dt * 20.0);
+        door.pivot.rotation.y = door.currentAngle;
+      } else if (door.currentAngle !== door.targetAngle) {
+        door.currentAngle = door.targetAngle;
+        door.pivot.rotation.y = door.targetAngle;
+      }
+      door.collider.enabled = !door.isOpen;
+    }
+
+    // Update wall charger LEDs & glow lights
+    for (const ch of chargers.values()) {
+      const used = gameState.usedChargerIds.includes(ch.id);
+      ch.ledMat.color.set(used ? '#475569' : '#10b981');
+      ch.ledMat.emissive.set(used ? '#1e293b' : '#10b981');
+      ch.ledMat.emissiveIntensity = used ? 0.15 : 1.35 + Math.sin(elapsed * 3.2) * 0.25;
+      ch.light.intensity = used ? 0.08 : 0.9;
     }
 
     if (labDoorCollider) {
@@ -1183,6 +1292,7 @@ export function buildCampusWorld(scene, renderer = null) {
     }
 
     updateFireflies(elapsed);
+    updateLivingDetails(elapsed, dt);
 
     // Dynamic Fog balancing cinematic visibility vs horror intensity
     const baseFog = gameState.powerRestored ? 0.0072 : 0.0092;
@@ -1232,6 +1342,10 @@ export function buildCampusWorld(scene, renderer = null) {
     worldGroup,
     colliders,
     interactables,
+    walkSurfaces,
+    doors,
+    hideSpots,
+    chargers,
     bikes,
     buildingsMeta,
     updateWorld,

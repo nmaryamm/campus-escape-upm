@@ -63,7 +63,7 @@ export const DIALOGUES = {
       research: {
         lines: [
           'Give me a second... here. October 1998. A final-year student, Daniel Hakim, was working late in Lab B. He never signed out.',
-          "The guard on duty that night was Pak Mat. Ask him. It also says a backup disk was left in the crates beside the Cafeteria.",
+          "The guard on duty that night was Pak Mat. Ask him. It also says a backup disk was left in the crates inside the Cafeteria.",
         ],
         effect: 'You can now ask Pak Mat about Daniel.',
       },

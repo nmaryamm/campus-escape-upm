@@ -20,6 +20,7 @@ const collectibleIds = z
 const minutes = z.number().min(0).max(GAME_LIMITS.maxMinutes);
 const battery = z.number().min(0).max(GAME_LIMITS.maxBattery);
 const coordinate = z.number().min(-150).max(150);
+const height = z.number().min(0).max(10); // the Library and Lecture Hall have a second floor
 
 export const schemas = {
   register: z.object({
@@ -58,12 +59,13 @@ export const schemas = {
     hasKeycard: z.boolean(),
     voiceEventTriggered: z.boolean(),
     collectibles: collectibleIds,
-    position: z.tuple([coordinate, z.literal(0), coordinate]),
+    position: z.tuple([coordinate, height, coordinate]),
     checkpoint: z.tuple([coordinate, z.literal(0), coordinate]),
     triggeredSmsIds: idList(40),
     triggeredZoneIds: idList(40),
     triggeredPaIds: idList(40),
     discoveredClues: idList(40),
+    usedChargerIds: idList(10).default([]),
   }),
   storyChoice: z
     .object({ sceneId: z.enum(Object.keys(STORY_SCENES), 'Unknown conversation.'), choiceId: z.string().max(20) })
