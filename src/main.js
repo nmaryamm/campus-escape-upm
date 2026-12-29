@@ -229,11 +229,15 @@ subscribeState(() => {
 window.addEventListener('pagehide', () => saveRun({ keepalive: true }));
 
 // Handle Window Resize
-window.addEventListener('resize', () => {
+function fitToWindow() {
+  window.scrollTo(0, 0);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-});
+}
+window.addEventListener('resize', fitToWindow);
+// Phones report the final size only after the turning animation
+window.addEventListener('orientationchange', () => window.setTimeout(fitToWindow, 400));
 
 // Load saved account & progression, then run loading bar
 async function bootstrap() {
