@@ -11,16 +11,17 @@ const TEST_CONFIG = {
 /** Starts the real app on a free port with an empty in-memory database. */
 export async function startTestApp(t, overrides = {}) {
   const config = { ...TEST_CONFIG, ...overrides, limits: { ...TEST_CONFIG.limits, ...overrides.limits } };
-  const db = openDatabase(':memory:');
-  const server = createApp({ db, config }).listen(0, '127.0.0.1');
+  const orm = openDatabase(':memory:');
+  const server = createApp({ db: orm, config }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => {
     server.closeAllConnections();
     server.close();
-    db.close();
+    orm.$client.close();
   });
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  return { db, base, client: () => createClient(base) };
+  // `db` is the raw SQLite connection, so tests can check rows with plain SQL.
+  return { db: orm.$client, base, client: () => createClient(base) };
 }
 
 /** A tiny browser: it remembers the session cookie between requests. */

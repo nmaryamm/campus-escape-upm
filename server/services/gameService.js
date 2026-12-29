@@ -1,6 +1,8 @@
 import { COLLECTIBLE_DEFS, ENDINGS_META, GAME_LIMITS } from '../../shared/gameData.js';
 import { SCENE_PUZZLE, decideEnding, isChoiceUnlocked } from '../../shared/storyRules.js';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { transaction } from '../db/database.js';
+import { endings, puzzleAttempts, runCollectibles, runs, savedGames, storyChoices, userAchievements, users } from '../db/schema.js';
 import { ApiError } from '../errors.js';
 import { checkPuzzle, describePuzzles, newPuzzleSeed } from './puzzleService.js';
 
@@ -13,84 +15,109 @@ const EXIT_REQUIREMENTS = {
 };
 
 export function createGameService(db) {
-  const sql = {
-    insertRun: db.prepare('INSERT INTO runs (user_id, started_at, puzzle_seed) VALUES (?, ?, ?) RETURNING id'),
-    activeRun: db.prepare(`SELECT * FROM runs WHERE user_id = ? AND status = 'active'`),
-    ownActiveRun: db.prepare(`SELECT * FROM runs WHERE id = ? AND user_id = ? AND status = 'active'`),
-    abandonRuns: db.prepare(`
-      UPDATE runs SET status = 'abandoned', finished_at = ? WHERE user_id = ? AND status = 'active'`),
-    finishRun: db.prepare(`
-      UPDATE runs
-      SET status = 'finished', ending_id = ?, escape_minutes = ?, battery_left = ?, finished_at = ?
-      WHERE id = ?`),
+  // ---------- Queries used in several places (all through Drizzle ORM) ----------
 
-    insertAttempt: db.prepare(
-      'INSERT INTO puzzle_attempts (run_id, puzzle_id, is_correct, attempted_at) VALUES (?, ?, ?, ?)'
-    ),
-    solvedPuzzles: db.prepare(
-      'SELECT DISTINCT puzzle_id FROM puzzle_attempts WHERE run_id = ? AND is_correct = 1'
-    ),
-    insertCollectible: db.prepare('INSERT INTO run_collectibles (run_id, collectible_id) VALUES (?, ?)'),
-    insertChoice: db.prepare(`
-      INSERT INTO story_choices (run_id, scene_id, choice_id) VALUES (?, ?, ?)
-      ON CONFLICT DO NOTHING`),
-    choices: db.prepare('SELECT scene_id, choice_id FROM story_choices WHERE run_id = ?'),
+  /** The player's unfinished run, or undefined. */
+  const findActiveRun = (userId) =>
+    db.select().from(runs).where(and(eq(runs.userId, userId), eq(runs.status, 'active'))).get();
 
-    upsertSave: db.prepare(`
-      INSERT INTO saved_games (run_id, state, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT (run_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`),
-    findSave: db.prepare('SELECT state, updated_at FROM saved_games WHERE run_id = ?'),
-    deleteSave: db.prepare('DELETE FROM saved_games WHERE run_id = ?'),
-    deleteUserSaves: db.prepare(
-      'DELETE FROM saved_games WHERE run_id IN (SELECT id FROM runs WHERE user_id = ?)'
-    ),
+  const findSave = (runId) => db.select().from(savedGames).where(eq(savedGames.runId, runId)).get();
 
-    unlockedEndings: db.prepare(
-      `SELECT DISTINCT ending_id AS id FROM runs WHERE user_id = ? AND status = 'finished'`
-    ),
-    unlockedAchievements: db.prepare(
-      'SELECT achievement_id AS id FROM user_achievements WHERE user_id = ? ORDER BY unlocked_at'
-    ),
-    insertAchievement: db.prepare(`
-      INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, ?)
-      ON CONFLICT DO NOTHING`),
+  /** Marks the player's unfinished run as abandoned and deletes its saved game. */
+  function abandonActiveRuns(userId, now) {
+    const activeRunIds = db.select({ id: runs.id }).from(runs).where(and(eq(runs.userId, userId), eq(runs.status, 'active')));
+    db.delete(savedGames).where(inArray(savedGames.runId, activeRunIds)).run();
+    db.update(runs)
+      .set({ status: 'abandoned', finishedAt: now })
+      .where(and(eq(runs.userId, userId), eq(runs.status, 'active')))
+      .run();
+  }
 
-    // Each player's single best escape.
-    leaderboard: db.prepare(`
-      WITH ranked AS (
-        SELECT r.*, ROW_NUMBER() OVER (
-                 PARTITION BY r.user_id ORDER BY r.escape_minutes, r.battery_left DESC, r.id) AS place
-        FROM runs r
-        JOIN endings e ON e.id = r.ending_id
-        WHERE r.status = 'finished' AND e.is_escape = 1)
-      SELECT ranked.id AS runId, u.username AS playerName, e.title AS endingTitle,
-             ranked.escape_minutes AS escapeMinutes, ranked.battery_left AS batteryLeft,
-             (SELECT COUNT(*) FROM run_collectibles c WHERE c.run_id = ranked.id) AS collectiblesCount,
-             ranked.finished_at AS finishedAt
-      FROM ranked
-      JOIN users u ON u.id = ranked.user_id
-      JOIN endings e ON e.id = ranked.ending_id
-      WHERE ranked.place = 1 AND u.is_active = 1
-      ORDER BY ranked.escape_minutes, ranked.battery_left DESC, ranked.id
-      LIMIT 15`),
-  };
+  /** Records a story choice. A conversation that was already answered keeps its first answer. */
+  const insertChoice = (runId, sceneId, choiceId) =>
+    db.insert(storyChoices).values({ runId, sceneId, choiceId }).onConflictDoNothing().run();
+
+  const getUnlockedEndings = (userId) =>
+    db
+      .selectDistinct({ id: runs.endingId })
+      .from(runs)
+      .where(and(eq(runs.userId, userId), eq(runs.status, 'finished')))
+      .all()
+      .map((r) => r.id);
+
+  /**
+   * Each player's single best escape, fastest first.
+   * Step 1 (the "ranked" CTE): number every finished escape of each player, best first.
+   * Step 2: keep only number 1 of each active player, joined with the names.
+   */
+  function getLeaderboard() {
+    const ranked = db.$with('ranked').as(
+      db
+        .select({
+          id: runs.id,
+          userId: runs.userId,
+          endingId: runs.endingId,
+          escapeMinutes: runs.escapeMinutes,
+          batteryLeft: runs.batteryLeft,
+          finishedAt: runs.finishedAt,
+          // ROW_NUMBER is a SQL window function; Drizzle has no builder for it, so it is written in sql``.
+          place: sql`ROW_NUMBER() OVER (PARTITION BY ${runs.userId} ORDER BY ${runs.escapeMinutes}, ${runs.batteryLeft} DESC, ${runs.id})`.as('place'),
+        })
+        .from(runs)
+        .innerJoin(endings, eq(endings.id, runs.endingId))
+        .where(and(eq(runs.status, 'finished'), eq(endings.isEscape, true)))
+    );
+    const itemsFound = db.$count(runCollectibles, eq(runCollectibles.runId, ranked.id));
+    return db
+      .with(ranked)
+      .select({
+        runId: ranked.id,
+        playerName: users.username,
+        endingTitle: endings.title,
+        escapeMinutes: ranked.escapeMinutes,
+        batteryLeft: ranked.batteryLeft,
+        collectiblesCount: itemsFound,
+        finishedAt: ranked.finishedAt,
+      })
+      .from(ranked)
+      .innerJoin(users, eq(users.id, ranked.userId))
+      .innerJoin(endings, eq(endings.id, ranked.endingId))
+      .where(and(eq(ranked.place, 1), eq(users.isActive, true)))
+      .orderBy(asc(ranked.escapeMinutes), desc(ranked.batteryLeft), asc(ranked.id))
+      .limit(15)
+      .all();
+  }
 
   function getOwnActiveRun(userId, runId) {
-    const run = sql.ownActiveRun.get(runId, userId);
+    const run = db.select().from(runs).where(and(eq(runs.id, runId), eq(runs.userId, userId), eq(runs.status, 'active'))).get();
     // Same answer for "does not exist" and "belongs to someone else".
     if (!run) throw new ApiError(404, 'This run is no longer active.');
     return run;
   }
 
-  const getSolvedPuzzles = (runId) => sql.solvedPuzzles.all(runId).map((r) => r.puzzle_id);
+  const getSolvedPuzzles = (runId) =>
+    db
+      .selectDistinct({ puzzleId: puzzleAttempts.puzzleId })
+      .from(puzzleAttempts)
+      .where(and(eq(puzzleAttempts.runId, runId), eq(puzzleAttempts.isCorrect, true)))
+      .all()
+      .map((r) => r.puzzleId);
 
   /** The run's choices as { sceneId: choiceId }. */
   const getChoices = (runId) =>
-    Object.fromEntries(sql.choices.all(runId).map((row) => [row.scene_id, row.choice_id]));
+    Object.fromEntries(
+      db.select().from(storyChoices).where(eq(storyChoices.runId, runId)).all().map((row) => [row.sceneId, row.choiceId])
+    );
 
   const getProgress = (userId) => ({
-    unlockedEndings: sql.unlockedEndings.all(userId).map((r) => r.id),
-    unlockedAchievements: sql.unlockedAchievements.all(userId).map((r) => r.id),
+    unlockedEndings: getUnlockedEndings(userId),
+    unlockedAchievements: db
+      .select({ id: userAchievements.achievementId })
+      .from(userAchievements)
+      .where(eq(userAchievements.userId, userId))
+      .orderBy(userAchievements.unlockedAt)
+      .all()
+      .map((r) => r.id),
   });
 
   /** Rejects game results that could not have happened in a real run. */
@@ -101,11 +128,11 @@ export function createGameService(db) {
     };
 
     // The in-game clock runs at 1 minute per real second, and stops when paused.
-    const realSeconds = (Date.now() - run.started_at) / 1000;
+    const realSeconds = (Date.now() - run.startedAt) / 1000;
     if (minutesElapsed > realSeconds + 5) reject();
 
-    const save = sql.findSave.get(run.id);
-    if (save && minutesElapsed < JSON.parse(save.state).minutesElapsed - 1) reject();
+    const save = findSave(run.id);
+    if (save && minutesElapsed < save.state.minutesElapsed - 1) reject();
 
     // Only the 1998 ID card is inside the starting lab; the note is in the Server Room.
     if (collectibles.some((id) => id !== 'col_student_id') && !solved.includes('lab_pc')) reject();
@@ -125,21 +152,21 @@ export function createGameService(db) {
     if (escaped && result.escapeMinutes < GAME_LIMITS.speedrunMinutes) earned.push('speedrunner');
     if (result.batteryLeft > GAME_LIMITS.batterySaverPercent) earned.push('battery_saver');
     if (result.collectibles.length === COLLECTIBLE_DEFS.length) earned.push('collector');
-    if (sql.unlockedEndings.all(userId).length === Object.keys(ENDINGS_META).length) earned.push('ending_hunter');
+    if (getUnlockedEndings(userId).length === Object.keys(ENDINGS_META).length) earned.push('ending_hunter');
     return earned;
   }
 
   return {
     getProgress,
-    getLeaderboard: () => sql.leaderboard.all(),
+    getLeaderboard,
 
     startRun(userId) {
       return transaction(db, () => {
         const now = Date.now();
-        sql.deleteUserSaves.run(userId);
-        sql.abandonRuns.run(now, userId);
+        abandonActiveRuns(userId, now);
         const seed = newPuzzleSeed();
-        return { runId: sql.insertRun.get(userId, now, seed).id, puzzles: describePuzzles(seed) };
+        const run = db.insert(runs).values({ userId, startedAt: now, puzzleSeed: seed }).returning({ id: runs.id }).get();
+        return { runId: run.id, puzzles: describePuzzles(seed) };
       });
     },
 
@@ -150,36 +177,40 @@ export function createGameService(db) {
     attemptPuzzle(user, puzzleId, { runId, seed, answer }) {
       if (runId && !user) throw new ApiError(401, 'Please log in first.');
       const run = runId ? getOwnActiveRun(user.id, runId) : null;
-      const result = checkPuzzle(puzzleId, answer, run ? run.puzzle_seed : seed);
-      if (run) sql.insertAttempt.run(run.id, puzzleId, result.correct ? 1 : 0, Date.now());
+      const result = checkPuzzle(puzzleId, answer, run ? run.puzzleSeed : seed);
+      if (run) {
+        db.insert(puzzleAttempts).values({ runId: run.id, puzzleId, isCorrect: result.correct, attemptedAt: Date.now() }).run();
+      }
       return result;
     },
 
     getSave(userId) {
-      const run = sql.activeRun.get(userId);
-      const save = run && sql.findSave.get(run.id);
+      const run = findActiveRun(userId);
+      const save = run && findSave(run.id);
       if (!save) return null;
       return {
         runId: run.id,
-        updatedAt: save.updated_at,
+        updatedAt: save.updatedAt,
         solvedPuzzles: getSolvedPuzzles(run.id),
         choices: getChoices(run.id),
-        puzzles: describePuzzles(run.puzzle_seed),
-        state: JSON.parse(save.state),
+        puzzles: describePuzzles(run.puzzleSeed),
+        state: save.state, // the ORM turns the stored JSON text back into an object
       };
     },
 
     writeSave(userId, runId, state) {
       const run = getOwnActiveRun(userId, runId);
       assertBelievable(run, state);
-      sql.upsertSave.run(run.id, JSON.stringify(state), Date.now());
+      // Insert the saved game, or update it if this run already has one ("upsert").
+      const updatedAt = Date.now();
+      db.insert(savedGames)
+        .values({ runId: run.id, state, updatedAt })
+        .onConflictDoUpdate({ target: savedGames.runId, set: { state, updatedAt } })
+        .run();
     },
 
     deleteSave(userId) {
-      transaction(db, () => {
-        sql.deleteUserSaves.run(userId);
-        sql.abandonRuns.run(Date.now(), userId);
-      });
+      transaction(db, () => abandonActiveRuns(userId, Date.now()));
     },
 
     /** Each conversation can only be answered once. A repeat returns the first answer. */
@@ -190,7 +221,7 @@ export function createGameService(db) {
       if (!canMeet || !isChoiceUnlocked(choiceId, getChoices(run.id), true)) {
         throw new ApiError(422, 'That choice is not available yet.');
       }
-      sql.insertChoice.run(run.id, sceneId, choiceId);
+      insertChoice(run.id, sceneId, choiceId);
       return { choiceId: getChoices(run.id)[sceneId] };
     },
 
@@ -204,15 +235,22 @@ export function createGameService(db) {
         });
         const now = Date.now();
         const endingId = decideEnding(result.exit, getChoices(run.id), result.escapeMinutes);
-        sql.finishRun.run(endingId, Math.floor(result.escapeMinutes), result.batteryLeft, now, run.id);
-        for (const id of result.collectibles) sql.insertCollectible.run(run.id, id);
-        if (result.exit === 'clock_tower' && result.finalChoice) {
-          sql.insertChoice.run(run.id, 'clock_terminal', result.finalChoice);
+        db.update(runs)
+          .set({ status: 'finished', endingId, escapeMinutes: Math.floor(result.escapeMinutes), batteryLeft: result.batteryLeft, finishedAt: now })
+          .where(eq(runs.id, run.id))
+          .run();
+        if (result.collectibles.length > 0) {
+          db.insert(runCollectibles).values(result.collectibles.map((collectibleId) => ({ runId: run.id, collectibleId }))).run();
         }
-        sql.deleteSave.run(run.id);
+        if (result.exit === 'clock_tower' && result.finalChoice) {
+          insertChoice(run.id, 'clock_terminal', result.finalChoice);
+        }
+        db.delete(savedGames).where(eq(savedGames.runId, run.id)).run();
 
+        // A badge the player already has is skipped (onConflictDoNothing), so only new ones are returned.
         const newAchievements = earnedAchievements(userId, endingId, result).filter(
-          (id) => sql.insertAchievement.run(userId, id, now).changes > 0
+          (achievementId) =>
+            db.insert(userAchievements).values({ userId, achievementId, unlockedAt: now }).onConflictDoNothing().run().changes > 0
         );
         return { endingId, newAchievements, ...getProgress(userId) };
       });

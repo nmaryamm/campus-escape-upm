@@ -12,6 +12,16 @@ import { MAX_SEED } from './services/puzzleService.js';
 
 const email = z.string(ACCOUNT_MESSAGES.email).trim().toLowerCase().max(254).regex(EMAIL_PATTERN, ACCOUNT_MESSAGES.email);
 
+const username = z.string(ACCOUNT_MESSAGES.username).trim().regex(USERNAME_PATTERN, ACCOUNT_MESSAGES.username);
+const newPassword = z
+  .string(ACCOUNT_MESSAGES.password)
+  .max(200, ACCOUNT_MESSAGES.passwordTooLong)
+  .superRefine((value, ctx) => {
+    const problem = checkNewPassword(value);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  });
+const role = z.enum(['player', 'admin'], 'Role must be player or admin.');
+
 const idList = (max) => z.array(z.string().regex(/^[a-z0-9_]{1,40}$/i)).max(max);
 const collectibleIds = z
   .array(z.enum(COLLECTIBLE_DEFS.map((c) => c.id)))
@@ -23,14 +33,7 @@ const coordinate = z.number().min(-150).max(150);
 const height = z.number().min(0).max(10); // the Library and Lecture Hall have a second floor
 
 export const schemas = {
-  register: z.object({
-    username: z.string(ACCOUNT_MESSAGES.username).trim().regex(USERNAME_PATTERN, ACCOUNT_MESSAGES.username),
-    email,
-    password: z.string(ACCOUNT_MESSAGES.password).max(200, ACCOUNT_MESSAGES.passwordTooLong).superRefine((value, ctx) => {
-      const problem = checkNewPassword(value);
-      if (problem) ctx.addIssue({ code: 'custom', message: problem });
-    }),
-  }),
+  register: z.object({ username, email, password: newPassword }),
   login: z.object({
     email,
     password: z.string('Please enter your password.').min(1, 'Please enter your password.').max(200),
@@ -79,9 +82,11 @@ export const schemas = {
     finalChoice: z.enum(['submit', 'purge']).nullish(),
   }),
 
+  // Admin panel: the same rules as registration, plus the role.
+  createUser: z.object({ username, email, password: newPassword, role: role.default('player') }),
   updateUser: z
-    .object({ role: z.enum(['player', 'admin']).optional(), isActive: z.boolean().optional() })
-    .refine((v) => v.role !== undefined || v.isActive !== undefined, 'Nothing to update.'),
+    .object({ username: username.optional(), email: email.optional(), role: role.optional(), isActive: z.boolean().optional() })
+    .refine((v) => Object.values(v).some((value) => value !== undefined), 'Nothing to update.'),
 };
 
 /** Returns the cleaned value, or throws a 400 error with the first problem found. */

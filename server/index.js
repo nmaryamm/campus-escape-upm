@@ -41,7 +41,7 @@ server.listen(config.port, config.host, () => {
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
-    db.close();
+    db.$client.close();
     process.exit(0);
   });
 }

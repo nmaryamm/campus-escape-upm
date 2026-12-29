@@ -1,11 +1,13 @@
 /**
  * Admin panel (admin.html).
  *
- * An admin can:
- *   - see every player account,
- *   - make a player an admin, or an admin a player,
- *   - disable or enable an account (disabling also logs that person out),
- *   - delete a score from the leaderboard.
+ * An admin can manage accounts with full CRUD:
+ *   - Create: add a new account (player or admin),
+ *   - Read:   see every account,
+ *   - Update: edit the username and email, change the role, disable or enable
+ *             (disabling also logs that person out),
+ *   - Delete: remove an account together with its runs, saved game and badges.
+ * An admin can also delete a score from the leaderboard.
  *
  * Security notes:
  *   - The real checks happen on the server (requireAdmin in server/middleware/session.js).
@@ -15,8 +17,11 @@
  */
 import './admin.css';
 import * as api from '../services/api.js';
+import { ACCOUNT_MESSAGES, EMAIL_PATTERN, USERNAME_PATTERN, checkNewPassword } from '../../shared/accountRules.js';
 
 const root = document.getElementById('admin-app');
+
+const EMPTY_NEW_USER = { username: '', email: '', password: '', role: 'player' };
 
 // What the page knows right now. Filled by loadData().
 const state = {
@@ -24,6 +29,8 @@ const state = {
   users: [],
   scores: [],
   busy: false, // true while a change is being sent, so buttons cannot be double-clicked
+  newUser: { ...EMPTY_NEW_USER }, // what is typed in the "Add an account" form
+  editing: null, // { id, username, email } while one row is being edited
 };
 
 // ---------- Small helpers ----------
@@ -69,6 +76,8 @@ const BTN_GOOD = `${BTN} border-emerald-500/50 bg-emerald-950/60 text-emerald-20
 const CARD = 'rounded-2xl border border-slate-800 bg-slate-950/70 p-4 sm:p-6';
 const TH = 'px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-slate-400';
 const TD = 'px-3 py-2.5 align-middle';
+const INPUT =
+  'w-full min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none';
 
 // ---------- Messages ----------
 
@@ -116,13 +125,17 @@ function renderBlocked(reason) {
 
 // ---------- Actions ----------
 
-/** Sends one change to the server, then reloads the tables. */
-async function runAction(action, successText) {
+/**
+ * Sends one change to the server, then reloads the tables.
+ * onSuccess runs only if the server accepted the change (for example, to empty a form).
+ */
+async function runAction(action, successText, onSuccess) {
   if (state.busy) return;
   state.busy = true;
   render();
   try {
     await action();
+    onSuccess?.();
     await loadData();
     showMessage(successText);
   } catch (err) {
@@ -130,6 +143,73 @@ async function runAction(action, successText) {
     render();
     handleError(err);
   }
+}
+
+/**
+ * Quick checks in the browser, with the same rules as the server (shared/accountRules.js).
+ * They only give fast feedback: the server checks everything again.
+ */
+function checkAccount({ username, email, password }) {
+  if (username !== undefined && !USERNAME_PATTERN.test(username.trim())) return ACCOUNT_MESSAGES.username;
+  if (email !== undefined && !EMAIL_PATTERN.test(email.trim())) return ACCOUNT_MESSAGES.email;
+  if (password !== undefined) return checkNewPassword(password);
+  return null;
+}
+
+// ----- Create -----
+function createAccount(event) {
+  event.preventDefault(); // stop the browser from reloading the page
+  const details = { ...state.newUser, username: state.newUser.username.trim(), email: state.newUser.email.trim() };
+  const problem = checkAccount(details);
+  if (problem) return showMessage(problem, 'error');
+  if (details.role === 'admin' && !confirm(`Create ${details.username} as an admin? They will be able to manage every account.`)) return;
+  runAction(
+    () => api.createUser(details),
+    `Created ${details.role === 'admin' ? 'admin' : 'player'} account ${details.username}. Give them the password privately.`,
+    () => (state.newUser = { ...EMPTY_NEW_USER })
+  );
+}
+
+// ----- Update -----
+function startEdit(user) {
+  state.editing = { id: user.id, username: user.username, email: user.email };
+  render();
+}
+
+function cancelEdit() {
+  state.editing = null;
+  render();
+}
+
+function saveEdit(user) {
+  const username = state.editing.username.trim();
+  const email = state.editing.email.trim();
+  // Send only what really changed.
+  const changes = {};
+  if (username !== user.username) changes.username = username;
+  if (email.toLowerCase() !== user.email.toLowerCase()) changes.email = email;
+  if (Object.keys(changes).length === 0) return cancelEdit();
+  const problem = checkAccount(changes);
+  if (problem) return showMessage(problem, 'error');
+  runAction(
+    () => api.updateUser(user.id, changes),
+    `Saved the changes to ${username}.`,
+    () => {
+      state.editing = null;
+      if (user.id === state.me.id) state.me = { ...state.me, username };
+    }
+  );
+}
+
+// ----- Delete -----
+function removeUser(user) {
+  const runs = user.finishedRuns === 1 ? '1 finished run' : `${user.finishedRuns} finished runs`;
+  const question =
+    `Delete the account ${user.username} (${user.email})?\n\n` +
+    `This also deletes their ${runs}, saved game and badges, and removes them from the leaderboard. ` +
+    'It cannot be undone. To block someone but keep their data, use Disable instead.';
+  if (!confirm(question)) return;
+  runAction(() => api.deleteUser(user.id), `Deleted the account ${user.username} and everything that belonged to it.`);
 }
 
 function changeRole(user, role) {
@@ -166,8 +246,9 @@ function renderUsersTable() {
   }
   const rows = state.users.map((user) => {
     const isMe = user.id === state.me.id;
-    // The server does not let an admin change their own account,
-    // so the controls on that row are switched off.
+    const isEditing = state.editing?.id === user.id;
+    // The server does not let an admin change their own role or status, or delete
+    // themselves, so those controls are switched off on the admin's own row.
     const locked = isMe || state.busy;
 
     const roleSelect = h(
@@ -190,26 +271,55 @@ function renderUsersTable() {
 
     const toggleBtn = h('button', {
       class: user.isActive ? BTN_DANGER : BTN_GOOD,
-      disabled: locked,
+      disabled: locked || isEditing,
       text: user.isActive ? 'Disable' : 'Enable',
       onclick: () => toggleActive(user),
     });
 
-    return h('tr', { class: `border-t border-slate-800 text-sm ${isMe ? 'bg-sky-950/40' : ''}` }, [
+    // Username and email cells: plain text, or text boxes while this row is being edited.
+    const editBox = (field, label) =>
+      h('input', {
+        class: INPUT,
+        value: state.editing[field],
+        'aria-label': `${label} of ${user.username}`,
+        maxlength: field === 'email' ? 254 : 20,
+        oninput: (e) => (state.editing[field] = e.target.value),
+        onkeydown: (e) => {
+          if (e.key === 'Enter') saveEdit(user);
+          if (e.key === 'Escape') cancelEdit();
+        },
+      });
+    const nameCell = isEditing
+      ? editBox('username', 'Username')
+      : [user.username, isMe ? h('span', { class: 'ml-1 text-xs text-sky-300', text: '(you)' }) : null];
+    const emailCell = isEditing ? editBox('email', 'Email') : user.email;
+
+    const actions = isEditing
+      ? [
+          h('button', { class: BTN_GOOD, disabled: state.busy, text: 'Save', onclick: () => saveEdit(user) }),
+          h('button', { class: BTN_NEUTRAL, disabled: state.busy, text: 'Cancel', onclick: cancelEdit }),
+        ]
+      : [
+          h('button', { class: BTN_NEUTRAL, disabled: state.busy || state.editing !== null, text: 'Edit', onclick: () => startEdit(user) }),
+          toggleBtn,
+          h('button', { class: BTN_DANGER, disabled: locked, text: 'Delete', onclick: () => removeUser(user) }),
+        ];
+
+    return h('tr', { class: `border-t border-slate-800 text-sm ${isMe ? 'bg-sky-950/40' : ''} ${isEditing ? 'bg-amber-950/30' : ''}` }, [
       h('td', { class: `${TD} font-mono text-xs text-slate-500`, text: user.id }),
-      h('td', { class: `${TD} font-semibold` }, [user.username, isMe ? h('span', { class: 'ml-1 text-xs text-sky-300', text: '(you)' }) : null]),
-      h('td', { class: `${TD} text-slate-300`, text: user.email }),
+      h('td', { class: `${TD} font-semibold` }, nameCell),
+      h('td', { class: `${TD} text-slate-300` }, emailCell),
       h('td', { class: TD }, roleSelect),
       h('td', { class: TD }, statusBadge),
       h('td', { class: `${TD} font-mono text-slate-300`, text: user.finishedRuns }),
       h('td', { class: `${TD} text-xs text-slate-400`, text: formatDate(user.createdAt) }),
-      h('td', { class: TD }, toggleBtn),
+      h('td', { class: TD }, h('div', { class: 'flex gap-1.5' }, actions)),
     ]);
   });
 
   return h('div', { class: 'overflow-x-auto' }, [
-    h('table', { class: 'w-full min-w-[760px]' }, [
-      h('thead', {}, h('tr', {}, ['ID', 'Username', 'Email', 'Role', 'Status', 'Finished runs', 'Joined', ''].map((t) => h('th', { class: TH, text: t })))),
+    h('table', { class: 'w-full min-w-[960px]' }, [
+      h('thead', {}, h('tr', {}, ['ID', 'Username', 'Email', 'Role', 'Status', 'Finished runs', 'Joined', 'Actions'].map((t) => h('th', { class: TH, text: t })))),
       h('tbody', {}, rows),
     ]),
   ]);
@@ -237,6 +347,37 @@ function renderScoresTable() {
       h('thead', {}, h('tr', {}, ['Rank', 'Player', 'Ending', 'Escape time', 'Battery', 'Items', 'Finished', ''].map((t) => h('th', { class: TH, text: t })))),
       h('tbody', {}, rows),
     ]),
+  ]);
+}
+
+/** The "Add an account" form (the C in CRUD). */
+function renderCreateForm() {
+  const field = (name, label, props) =>
+    h('label', { class: 'flex flex-col gap-1 text-xs font-medium text-slate-300' }, [
+      label,
+      h('input', {
+        class: INPUT,
+        name,
+        value: state.newUser[name],
+        required: true,
+        oninput: (e) => (state.newUser[name] = e.target.value),
+        ...props,
+      }),
+    ]);
+
+  return h('form', { class: 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_1fr_auto_auto] lg:items-end', onsubmit: createAccount, novalidate: true }, [
+    field('username', 'Username', { maxlength: 20, autocomplete: 'off', placeholder: '3-20 letters, numbers or _' }),
+    field('email', 'Email', { type: 'email', maxlength: 254, autocomplete: 'off', placeholder: 'name@example.com' }),
+    field('password', 'Temporary password', { type: 'password', maxlength: 72, autocomplete: 'new-password', placeholder: '8+ chars, letter + number' }),
+    h('label', { class: 'flex flex-col gap-1 text-xs font-medium text-slate-300' }, [
+      'Role',
+      h(
+        'select',
+        { class: INPUT, name: 'role', onchange: (e) => (state.newUser.role = e.target.value) },
+        ['player', 'admin'].map((role) => h('option', { value: role, selected: state.newUser.role === role, text: role }))
+      ),
+    ]),
+    h('button', { type: 'submit', class: `${BTN_GOOD} py-2 text-sm`, disabled: state.busy, text: 'Create account' }),
   ]);
 }
 
@@ -286,8 +427,13 @@ function render() {
       message,
       renderStats(),
       h('section', { class: `${CARD} mb-6` }, [
-        h('h2', { class: 'text-xl font-bold', text: 'Players' }),
-        h('p', { class: 'mb-4 mt-1 text-xs text-slate-400', text: 'Change roles and disable accounts. You cannot change your own account, so there is always at least one admin.' }),
+        h('h2', { class: 'text-xl font-bold', text: 'Add an account' }),
+        h('p', { class: 'mb-4 mt-1 text-xs text-slate-400', text: 'Same rules as the register form. The password is stored only as a bcrypt hash.' }),
+        renderCreateForm(),
+      ]),
+      h('section', { class: `${CARD} mb-6` }, [
+        h('h2', { class: 'text-xl font-bold', text: 'Accounts' }),
+        h('p', { class: 'mb-4 mt-1 text-xs text-slate-400', text: 'Edit, change the role, disable or delete an account. You cannot change your own role or status, or delete yourself, so there is always at least one admin.' }),
         swipeHint(),
         renderUsersTable(),
       ]),
