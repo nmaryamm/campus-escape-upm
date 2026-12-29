@@ -15,6 +15,7 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none; /* no pull-to-refresh in the middle of a game */
     background-color: #050918;
     color: #eef2f6;
     font-family: var(--font-sans);
@@ -45,4 +46,79 @@
 
 .animate-glitch-slice {
   animation: glitchSlice 0.16s infinite;
+}
+
+/* ---------- Compact in-game display for phones ----------
+   hud.js adds .touch-ui while the on-screen touch controls are on. */
+@media (pointer: coarse) {
+  body {
+    position: fixed; /* Safari otherwise leaves the page shifted after turning the phone */
+    inset: 0;
+  }
+}
+
+.touch-ui #hud-status {
+  top: 8px;
+  left: 8px;
+  gap: 5px;
+  max-width: calc(100vw - 150px);
+}
+.touch-ui #hud-status > div:first-child { gap: 4px; }
+.touch-ui #hud-status > div:first-child > div,
+.touch-ui #hud-buttons > button {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.touch-ui #hud-buttons { top: 8px; right: 8px; gap: 4px; flex-wrap: nowrap; }
+.touch-ui #hud-buttons > button { padding: 6px 10px; }
+.touch-ui #btn-toggle-mode,
+.touch-ui #hud-inventory { display: none; }
+
+.touch-ui #hud-objective-card { max-width: 230px; padding: 4px 9px; }
+.touch-ui #btn-objective-toggle { padding: 4px 2px 4px 14px; color: #7dd3fc; }
+.touch-ui #hud-objective-text,
+.touch-ui #hud-side-objectives { font-size: 11px; }
+.touch-ui #btn-answer-call { order: -1; } /* above the objective, away from the joystick */
+.touch-ui #hud-status > div:first-child { order: -2; }
+
+/* A small radar under the top buttons. Tap it to open the full map. */
+.touch-ui #minimap-card { top: 44px; right: 8px; bottom: auto; padding: 3px; }
+.touch-ui #minimap-card > div { display: none; }
+.touch-ui #minimap-canvas { width: 80px; height: 80px; }
+.touch-ui #minimap-card.expanded { z-index: 5; }
+.touch-ui #minimap-card.expanded #minimap-canvas {
+  width: min(256px, 100vh - 64px);
+  height: min(256px, 100vh - 64px);
+}
+
+.touch-ui #hud-world-prompt { pointer-events: auto; cursor: pointer; }
+.touch-ui #world-prompt-label { max-width: 55vw; overflow: hidden; text-overflow: ellipsis; }
+
+/* Upright phone: messages in the middle of the screen, above the thumbs */
+.touch-ui #hud-banner { top: 200px; font-size: 11px; }
+.touch-ui #hud-messages { bottom: 160px; left: 8px; }
+
+/* Sideways phone: messages along the edges, so the player stays visible */
+@media (max-height: 500px) {
+  .touch-ui #hud-banner {
+    top: auto;
+    bottom: 12px;
+    left: 144px;
+    right: 192px;
+    width: auto;
+    max-width: none;
+    translate: none;
+  }
+  .touch-ui #hud-messages { top: 44px; bottom: auto; left: 250px; max-width: calc(100vw - 356px); }
+  .touch-ui #hud-sms-toast { padding: 6px 10px; }
+  .touch-ui #hud-item-callout,
+  .touch-ui #hud-detection-wrap { top: 44px; }
+
+  #dialogue-root { padding: 6px; }
+  #dialogue-root [role='dialog'] { padding: 10px 16px; }
+  #dialogue-root [role='dialog'] > * { margin-top: 6px; }
+  #dialogue-root [role='dialog'] > :first-child { margin-top: 0; }
+  #dialogue-root [aria-live] { font-size: 14px; line-height: 1.35; }
+  #dialogue-root h2 { font-size: 16px; }
+  #dialogue-root button { padding-top: 6px; padding-bottom: 6px; }
 }

@@ -46,7 +46,7 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
 
   // Input state
   const keys = {};
-  const mobileInput = { moveX: 0, moveY: 0 };
+  const mobileInput = { moveX: 0, moveY: 0, run: false };
   let yaw = -Math.PI / 2; // facing East toward Lab Door
   let pitch = 0.22;
   let velocityY = 0;
@@ -78,6 +78,7 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
   }
 
   function respawnAtCheckpoint() {
+    mobileInput.run = false;
     placeAt(gameState.checkpoint);
   }
 
@@ -632,7 +633,7 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
         moveVec.addScaledVector(forwardVec, -mobileInput.moveY);
       }
 
-      const wantsRun = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+      const wantsRun = Boolean(keys['ShiftLeft'] || keys['ShiftRight'] || mobileInput.run);
       const isMoving = moveVec.lengthSq() > 0.001;
       const canRun = !gameState.exhausted && gameState.stamina > 0;
       const running = wantsRun && isMoving && !gameState.onBicycle && canRun;
@@ -641,6 +642,7 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
         gameState.stamina = Math.max(0, gameState.stamina - 26 * dt);
         if (gameState.stamina <= 0) {
           gameState.exhausted = true;
+          mobileInput.run = false; // otherwise it starts again, and makes noise, once stamina returns
         }
         gameState.lastNoisePos = [playerGroup.position.x, playerGroup.position.z];
         gameState.lastNoiseTime = performance.now();
@@ -1079,6 +1081,10 @@ export function createPlayerController(scene, camera, domElement, worldData, cal
       mobileInput.moveX = x;
       mobileInput.moveY = y;
     },
+    setMobileRun: (on) => {
+      mobileInput.run = on;
+    },
+    isMobileRunOn: () => mobileInput.run,
     destroy,
   };
 }

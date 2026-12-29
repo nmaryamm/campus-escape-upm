@@ -21,6 +21,11 @@ import { audio } from '../utils/audio.js';
 import { escapeHtml } from '../utils/html.js';
 import { isAinaWaiting } from '../../shared/storyRules.js';
 
+/** Removes keyboard keys such as "(E)" from a text, for players without a keyboard. */
+const withoutKeys = (text) => text.replace(/\s*\([A-Z]\)/g, '').replace(/, E\)/g, ')');
+
+const OBJECTIVE_SECONDS = 7; // how long a new objective stays open on a phone
+
 /**
  * Full UI & HUD controller:
  * Loading Screen, Title Screen, In-Game HUD + Minimap + Mobile Touch Controls,
@@ -75,7 +80,7 @@ export function createHudUI(container, worldData, callbacks) {
     <!-- In-Game Active HUD -->
     <div id="gameplay-hud" class="fixed inset-0 hidden pointer-events-none">
       <!-- Top-Left Status Pills + Current Objective -->
-      <div class="absolute top-[88px] sm:top-3 left-3 flex flex-col items-start gap-2 max-w-[330px] sm:max-w-md pointer-events-auto">
+      <div id="hud-status" class="absolute top-[88px] sm:top-3 left-3 flex flex-col items-start gap-2 max-w-[330px] sm:max-w-md pointer-events-auto">
         <div class="flex flex-wrap items-center gap-1.5">
           <div id="hud-clock-pill" class="rounded-full border border-slate-700 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs font-bold text-slate-100 shadow-lg">
             12:00 AM
@@ -104,7 +109,7 @@ export function createHudUI(container, worldData, callbacks) {
       </div>
 
       <!-- Top-Right Controls -->
-      <div class="absolute top-3 right-3 flex flex-wrap justify-end items-center gap-1.5 pointer-events-auto">
+      <div id="hud-buttons" class="absolute top-3 right-3 flex flex-wrap justify-end items-center gap-1.5 pointer-events-auto">
         <button id="btn-toggle-mode" class="rounded-full border border-slate-700 bg-slate-950/90 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-400 hover:text-white shadow-lg">
           Story Mode
         </button>
@@ -202,7 +207,7 @@ export function createHudUI(container, worldData, callbacks) {
       </div>
 
       <!-- Bottom-Left Stack: SMS, Inventory Chips & Quick Hints -->
-      <div class="flex flex-col gap-1.5 absolute bottom-36 sm:bottom-3 left-3 max-w-[min(32rem,calc(100vw-200px))] pointer-events-none">
+      <div id="hud-messages" class="flex flex-col gap-1.5 absolute bottom-36 sm:bottom-3 left-3 max-w-[min(32rem,calc(100vw-200px))] pointer-events-none">
         <div id="hud-sms-toast" class="hidden w-[230px] sm:w-[330px] max-w-full rounded-2xl border border-amber-400/55 bg-slate-950/95 p-3 shadow-2xl">
           <div class="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
             <span id="sms-sender" class="font-bold text-amber-300">SMS</span>
@@ -211,7 +216,7 @@ export function createHudUI(container, worldData, callbacks) {
           <p id="sms-text" class="mt-1 text-xs leading-snug text-slate-100"></p>
         </div>
         <div id="hud-inventory" class="hidden sm:flex flex-wrap gap-1.5"></div>
-        <div class="hidden sm:block text-[11px] font-mono text-slate-300 bg-slate-950/90 px-2.5 py-1 rounded-lg border border-slate-800 w-fit">
+        <div id="keyboard-hint" class="hidden sm:block text-[11px] font-mono text-slate-300 bg-slate-950/90 px-2.5 py-1 rounded-lg border border-slate-800 w-fit">
           Click/Drag: Look · WASD: Move · E: Interact · F: Torch · B: Bike · V: Cam · H: Guide
         </div>
       </div>
@@ -234,7 +239,8 @@ export function createHudUI(container, worldData, callbacks) {
           <div id="touch-joystick-knob" class="h-11 w-11 rounded-full border border-sky-300 bg-sky-500/70"></div>
         </div>
         <!-- Mobile Action Buttons -->
-        <div class="absolute bottom-[212px] right-3 grid grid-cols-2 gap-2 pointer-events-auto">
+        <div id="mob-actions" class="absolute bottom-3 right-3 grid grid-cols-2 gap-2 pointer-events-auto">
+          <button id="mob-run" type="button" aria-pressed="false" class="col-span-2 rounded-xl border px-3 py-2.5 font-mono text-xs font-bold">Run</button>
           <button id="mob-interact" class="rounded-xl border border-sky-400/60 bg-slate-950/90 px-3 py-2.5 font-mono text-xs font-bold text-sky-200">Interact</button>
           <button id="mob-torch" class="rounded-xl border border-amber-400/60 bg-slate-950/90 px-3 py-2.5 font-mono text-xs font-bold text-amber-200">Torch</button>
           <button id="mob-jump" class="rounded-xl border border-slate-600 bg-slate-950/90 px-3 py-2.5 font-mono text-xs font-bold text-slate-200">Jump</button>
@@ -307,10 +313,13 @@ export function createHudUI(container, worldData, callbacks) {
   const minimapCanvas = uiLayer.querySelector('#minimap-canvas');
   const btnMinimapToggle = uiLayer.querySelector('#btn-minimap-toggle');
   const mobileControlsEl = uiLayer.querySelector('#mobile-controls');
+  const keyboardHintEl = uiLayer.querySelector('#keyboard-hint');
   const screenOverlay = uiLayer.querySelector('#screen-overlay');
 
   let minimapExpanded = false;
   let objectiveCollapsed = false;
+  let objectiveTimeout = 0;
+  let lastObjective = '';
   let lastCalloutNonce = 0;
   let calloutTimeout = 0;
   let lastSmsNonce = 0;
@@ -349,13 +358,24 @@ export function createHudUI(container, worldData, callbacks) {
     notifyState();
   });
 
-  btnObjectiveToggle?.addEventListener('click', () => {
-    objectiveCollapsed = !objectiveCollapsed;
+  function setObjectiveCollapsed(collapsed) {
+    window.clearTimeout(objectiveTimeout);
+    objectiveCollapsed = collapsed;
     if (objectiveTextEl) objectiveTextEl.classList.toggle('hidden', objectiveCollapsed);
     if (btnObjectiveToggle) btnObjectiveToggle.textContent = objectiveCollapsed ? 'Show' : 'Hide';
+  }
+  btnObjectiveToggle?.addEventListener('click', () => {
+    setObjectiveCollapsed(!objectiveCollapsed);
+    notifyState();
   });
 
   answerCallBtn.addEventListener('click', () => callbacks.onAnswerCall());
+
+  // On a phone the floating label is itself a button (see .touch-ui in index.css)
+  worldPromptEl.addEventListener('click', () => {
+    if (worldPromptEl.dataset.key === 'B') callbacks.onMobileBike();
+    else callbacks.onMobileInteract();
+  });
 
   btnPause?.addEventListener('click', () => {
     gameState.paused = true;
@@ -363,8 +383,12 @@ export function createHudUI(container, worldData, callbacks) {
     notifyState();
   });
 
-  btnMinimapToggle?.addEventListener('click', () => {
+  // On a phone the small radar has no button of its own, so tapping it anywhere opens it.
+  const minimapCard = uiLayer.querySelector('#minimap-card');
+  minimapCard.addEventListener('click', (e) => {
+    if (!forceMobileControls && e.target !== btnMinimapToggle) return;
     minimapExpanded = !minimapExpanded;
+    minimapCard.classList.toggle('expanded', minimapExpanded);
     const size = minimapExpanded ? 256 : 148;
     minimapCanvas.width = size;
     minimapCanvas.height = size;
@@ -372,6 +396,19 @@ export function createHudUI(container, worldData, callbacks) {
   });
 
   // Mobile touch buttons & hiding heartbeat actions
+  const mobRunBtn = uiLayer.querySelector('#mob-run');
+  /** Run is switched on and off, so the other thumb stays free to look around. */
+  function syncRunButton() {
+    const on = callbacks.isMobileRunOn();
+    mobRunBtn.textContent = on ? 'Run: ON' : 'Run';
+    mobRunBtn.setAttribute('aria-pressed', String(on));
+    for (const name of ['border-rose-300', 'bg-rose-500', 'text-white']) mobRunBtn.classList.toggle(name, on);
+    for (const name of ['border-rose-400/60', 'bg-slate-950/90', 'text-rose-200']) mobRunBtn.classList.toggle(name, !on);
+  }
+  mobRunBtn.addEventListener('click', () => {
+    callbacks.onMobileRun(!callbacks.isMobileRunOn());
+    syncRunButton();
+  });
   uiLayer.querySelector('#mob-interact')?.addEventListener('click', () => callbacks.onMobileInteract());
   uiLayer.querySelector('#mob-torch')?.addEventListener('click', () => callbacks.onMobileTorch());
   uiLayer.querySelector('#mob-jump')?.addEventListener('click', () => callbacks.onMobileJump());
@@ -631,9 +668,9 @@ export function createHudUI(container, worldData, callbacks) {
 
   function renderPauseMenu() {
     screenOverlay.className =
-      'fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/80 pointer-events-auto';
+      'fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/80 overflow-y-auto pointer-events-auto';
     screenOverlay.innerHTML = `
-      <div class="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+      <div class="my-auto w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
         <div class="border-b border-slate-800 pb-3 mb-4">
           <div class="text-xs font-mono uppercase tracking-widest text-sky-400">Game Paused</div>
           <h2 class="text-2xl font-display font-bold text-slate-100">Campus Pause Menu</h2>
@@ -687,6 +724,7 @@ export function createHudUI(container, worldData, callbacks) {
 
     screenOverlay.querySelector('#pause-touch')?.addEventListener('change', (e) => {
       forceMobileControls = Boolean(e.target.checked);
+      if (!forceMobileControls) callbacks.onMobileRun(false);
       notifyState();
     });
 
@@ -1136,6 +1174,7 @@ export function createHudUI(container, worldData, callbacks) {
                   <div><span class="text-white">F:</span> Toggle Torchlight (saves battery when off)</div>
                   <div><span class="text-white">B:</span> Mount/Dismount Yellow Bike · <span class="text-white">R:</span> Bell</div>
                   <div><span class="text-white">V:</span> Camera (Chase / 1st-Person / Overhead)</div>
+                  <div><span class="text-white">On a phone:</span> Joystick to walk · Tap <span class="text-white">Run</span> to switch running on or off</div>
                   <div><span class="text-white">T:</span> Answer your phone · <span class="text-white">1-3:</span> Choose a reply</div>
                 </div>
               </div>
@@ -1224,6 +1263,17 @@ export function createHudUI(container, worldData, callbacks) {
 
       collectiblesPill.textContent = `🗂️ ${gameState.collectibles.length}/5 Items`;
 
+      // The compact phone layout is the .touch-ui part of src/index.css
+      const touch = forceMobileControls;
+      uiLayer.classList.toggle('touch-ui', touch);
+      if (touch) {
+        batteryPill.textContent = `🔋 ${Math.ceil(pct)}%`;
+        collectiblesPill.textContent = `🗂️ ${gameState.collectibles.length}/5`;
+      }
+      btnGuide.textContent = touch ? '?' : '? Guide (H)';
+      btnPause.textContent = touch ? 'Pause' : 'Pause (Esc)';
+      answerCallBtn.textContent = touch ? '📞 Aina is calling. Tap to answer' : '📞 Aina is calling. Answer (T)';
+
       if (objectiveTextEl) {
         if (gameState.mode === 'freeroam') {
           objectiveTextEl.textContent =
@@ -1248,6 +1298,18 @@ export function createHudUI(container, worldData, callbacks) {
         }
       }
 
+      if (touch) objectiveTextEl.textContent = withoutKeys(objectiveTextEl.textContent);
+      if (objectiveTextEl.textContent !== lastObjective) {
+        lastObjective = objectiveTextEl.textContent;
+        setObjectiveCollapsed(false);
+        if (touch) {
+          objectiveTimeout = window.setTimeout(() => {
+            setObjectiveCollapsed(true);
+            notifyState();
+          }, OBJECTIVE_SECONDS * 1000);
+        }
+      }
+
       const sideText = getSideObjectives(gameState);
       sideObjectivesEl.classList.toggle('hidden', sideText.length === 0 || objectiveTextEl.classList.contains('hidden'));
       sideObjectivesEl.innerHTML = sideText.map((line) => `<p>${escapeHtml(line)}</p>`).join('');
@@ -1260,12 +1322,12 @@ export function createHudUI(container, worldData, callbacks) {
           : gameState.cameraMode === 'overhead'
           ? 'Overhead'
           : 'Chase';
-      btnCycleCam.textContent = `Cam: ${camLabel}`;
+      btnCycleCam.textContent = touch ? camLabel : `Cam: ${camLabel}`;
 
       // Banner
       if (gameState.bannerMessage) {
         // Show each message for a few seconds, then clear it out of the way.
-        bannerEl.textContent = gameState.bannerMessage;
+        bannerEl.textContent = touch ? withoutKeys(gameState.bannerMessage) : gameState.bannerMessage;
         bannerEl.classList.remove('hidden');
         gameState.bannerMessage = null;
         window.clearTimeout(bannerTimeout);
@@ -1373,6 +1435,8 @@ export function createHudUI(container, worldData, callbacks) {
       }
 
       // Mobile controls visibility
+      syncRunButton();
+      keyboardHintEl.classList.toggle('sm:block', !forceMobileControls);
       mobileControlsEl.classList.toggle(
         'hidden',
         !forceMobileControls || gameState.isHiding || gameState.paused || Boolean(gameState.activeModal)
@@ -1475,6 +1539,7 @@ export function createHudUI(container, worldData, callbacks) {
       );
       ctx.globalAlpha = 1;
 
+      if (forceMobileControls && !minimapExpanded) continue; // too small to read
       ctx.fillStyle = '#e2e8f0';
       ctx.font = minimapExpanded ? 'bold 9px monospace' : 'bold 7px monospace';
       ctx.textAlign = 'center';
@@ -1679,15 +1744,17 @@ export function createHudUI(container, worldData, callbacks) {
     const rawX = (projectVec.x * 0.5 + 0.5) * w;
     const rawY = (-projectVec.y * 0.5 + 0.5) * h;
     const bob = Math.sin(elapsed * 4.5) * 3;
-    const px = Math.max(76, Math.min(w - 76, rawX));
-    const py = Math.max(88, Math.min(h - 92, rawY + bob));
+    const half = Math.max(76, worldPromptEl.offsetWidth / 2 + 8); // keeps long labels on the screen
+    const px = Math.max(half, Math.min(w - half, rawX));
+    const py = Math.max(forceMobileControls ? 128 : 88, Math.min(h - 92, rawY + bob));
 
     worldPromptEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, -100%)`;
 
-    const sig = `${target.key}|${target.type}|${target.label}`;
+    const sig = `${target.key}|${target.type}|${target.label}|${forceMobileControls}`;
     if (sig !== lastWorldPromptSig) {
       lastWorldPromptSig = sig;
-      if (worldPromptKeyEl) worldPromptKeyEl.textContent = target.key;
+      if (worldPromptKeyEl) worldPromptKeyEl.textContent = forceMobileControls ? 'Tap' : target.key;
+      worldPromptEl.dataset.key = target.key;
       if (worldPromptLabelEl) worldPromptLabelEl.textContent = target.label;
 
       const isAmber =
