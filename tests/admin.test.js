@@ -4,7 +4,7 @@ import { PASSWORD, finishData, registerPlayer, saveState, solve, startRun, start
 
 async function registerAdmin(app) {
   const admin = await registerPlayer(app, 'boss');
-  app.db.prepare(`UPDATE users SET role = 'admin' WHERE id = ?`).run(admin.user.id);
+  await app.sql(`UPDATE users SET role = 'admin' WHERE id = $1`, admin.user.id);
   return admin;
 }
 
@@ -67,7 +67,7 @@ test('admin creates an account with a hashed password, and players cannot', asyn
   assert.equal(res.body.user.role, 'admin');
   assert.equal('password_hash' in res.body.user, false);
 
-  const row = app.db.prepare('SELECT password_hash FROM users WHERE username = ?').get('siti');
+  const row = await app.one('SELECT password_hash FROM users WHERE username = $1', 'siti');
   assert.match(row.password_hash, /^\$2[aby]\$/); // a bcrypt hash, never the plain password
   const login = await app.client().post('/auth/login', { email: 'siti@example.test', password: PASSWORD });
   assert.equal(login.status, 200);
@@ -112,18 +112,18 @@ test('deleting an account also deletes its runs, saves and badges', async (t) =>
   const active = await startRun(app, player);
   await player.put(`/runs/${active}/save`, saveState());
 
-  const count = (table) =>
-    app.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${table === 'users' ? 'id' : 'user_id'} = ?`).get(player.user.id).n;
-  assert.ok(count('runs') > 0);
-  assert.ok(count('user_achievements') > 0);
+  const count = async (table) =>
+    (await app.one(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${table === 'users' ? 'id' : 'user_id'} = $1`, player.user.id)).n;
+  assert.ok((await count('runs')) > 0);
+  assert.ok((await count('user_achievements')) > 0);
 
   assert.equal((await player.del(`/admin/users/${admin.user.id}`)).status, 403);
   assert.equal((await admin.del(`/admin/users/${admin.user.id}`)).status, 400);
   assert.equal((await admin.del(`/admin/users/${player.user.id}`)).status, 204);
 
-  for (const table of ['users', 'runs', 'sessions', 'user_achievements']) assert.equal(count(table), 0, table);
+  for (const table of ['users', 'runs', 'sessions', 'user_achievements']) assert.equal(await count(table), 0, table);
   for (const table of ['saved_games', 'puzzle_attempts', 'story_choices', 'run_collectibles']) {
-    assert.equal(app.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
+    assert.equal((await app.one(`SELECT COUNT(*)::int AS n FROM ${table}`)).n, 0, table);
   }
   assert.equal((await player.get('/progress')).status, 401); // logged out
   assert.equal((await admin.get('/leaderboard')).body.entries.length, 0);

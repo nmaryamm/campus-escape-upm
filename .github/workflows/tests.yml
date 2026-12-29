@@ -21,7 +21,7 @@ jobs:
           node-version: 24
           cache: npm
       # --ignore-scripts: no package needs its install script here
-      # (better-sqlite3 ships ready-made engines), and it is safer.
+      # (PGlite and postgres are plain JavaScript and WebAssembly), and it is safer.
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build

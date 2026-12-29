@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { COLLECTIBLE_DEFS } from '../shared/gameData.js';
-import { openDatabase } from '../server/db/database.js';
 import { checkPuzzle, createClues } from '../server/services/puzzleService.js';
 import { answersFor, finishData, registerPlayer, saveState, solve, startRun, startTestApp } from './helpers.js';
 
@@ -28,7 +23,7 @@ test('puzzles: right, wrong and unknown answers', async (t) => {
     assert.equal((await player.post(`/puzzles/${id}/attempts`, { runId, answer })).body.correct, false);
   }
   assert.equal((await player.post('/puzzles/nope/attempts', { runId, answer: 'x' })).status, 400);
-  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM puzzle_attempts').get().n, 8);
+  assert.equal((await app.one('SELECT COUNT(*)::int AS n FROM puzzle_attempts')).n, 8);
 });
 
 test('every seed gives puzzles that can be solved, and they differ between games', () => {
@@ -72,24 +67,6 @@ test('a new run gets new puzzles, and the old answers stop working', async (t) =
   assert.equal(cheat.body.correct, false);
 });
 
-const PRE_ORM_SCHEMA = fs.readFileSync(new URL('./fixtures/pre-orm-schema.sql', import.meta.url), 'utf8');
-
-test('a database from before random puzzles is upgraded and keeps its data', (t) => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'campus-')), 'old.db');
-  let db = new DatabaseSync(file);
-  db.exec(PRE_ORM_SCHEMA);
-  db.exec('ALTER TABLE runs DROP COLUMN puzzle_seed');
-  db.exec("INSERT INTO users (id, username, email, password_hash, created_at) VALUES (1, 'aiman', 'a@example.test', 'x', 0)");
-  db.exec('INSERT INTO runs (id, user_id, started_at) VALUES (1, 1, 0)');
-  db.close();
-  for (let opened = 0; opened < 2; opened++) {
-    db = openDatabase(file).$client;
-    assert.equal(db.prepare('SELECT puzzle_seed FROM runs WHERE id = 1').get().puzzle_seed, 0);
-    db.close();
-  }
-  t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
-});
-
 test('guests can play puzzles but cannot save anything', async (t) => {
   const app = await startTestApp(t);
   const guest = app.client();
@@ -99,7 +76,7 @@ test('guests can play puzzles but cannot save anything', async (t) => {
   }
   assert.equal((await guest.post('/puzzles/lab_pc/attempts', { answer: 'UPM1998' })).status, 400); // no game
   assert.equal((await guest.post('/puzzles/lab_pc/attempts', { seed: -1, answer: 'UPM1998' })).status, 400);
-  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM puzzle_attempts').get().n, 0);
+  assert.equal((await app.one('SELECT COUNT(*)::int AS n FROM puzzle_attempts')).n, 0);
   assert.equal((await guest.post('/puzzles/lab_pc/attempts', { answer: 'UPM1998', runId: 1 })).status, 401);
   assert.equal((await guest.post('/runs')).status, 401);
   assert.equal((await guest.get('/save')).status, 401);
@@ -213,7 +190,7 @@ test('all four endings unlock Ending Hunter and record the final choice', async 
     assert.equal(last.body.endingId, endingId);
   }
   assert.deepEqual(last.body.newAchievements, ['collector', 'ending_hunter']);
-  assert.equal(app.db.prepare('SELECT choice_id FROM story_choices').get().choice_id, 'purge');
+  assert.equal((await app.one('SELECT choice_id FROM story_choices')).choice_id, 'purge');
 });
 
 test('made-up results are rejected', async (t) => {
@@ -251,35 +228,26 @@ test("leaderboard shows each player's best escape, fastest first", async (t) => 
   assert.equal('email' in entries[0], false);
 });
 
-test('a database with the old 10% battery rule is upgraded without losing anything', (t) => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'campus-')), 'old.db');
-  t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
-  let db = new DatabaseSync(file);
-  db.exec(PRE_ORM_SCHEMA.replace('battery_left BETWEEN 0 AND 15', 'battery_left BETWEEN 0 AND 10'));
-  db.exec("INSERT INTO endings (id, title, is_escape) VALUES ('morning_light', 'Morning Light', 1)");
-  db.exec("INSERT INTO puzzles (id, title) VALUES ('lab_pc', 'PC')");
-  db.exec("INSERT INTO users (id, username, email, password_hash, created_at) VALUES (1, 'aiman', 'a@example.test', 'x', 0)");
-  db.exec("INSERT INTO runs VALUES (5, 1, 'finished', 'morning_light', 90, 8, 1, 42, 2), (6, 1, 'active', NULL, NULL, NULL, 3, 43, NULL)");
-  db.exec("INSERT INTO saved_games (run_id, state, updated_at) VALUES (6, '{}', 4)");
-  const plain = (rows) => rows.map((row) => ({ ...row }));
-  const before = plain(db.prepare('SELECT * FROM runs ORDER BY id').all());
-  assert.throws(() => db.exec('UPDATE runs SET battery_left = 14.5 WHERE id = 5'), /CHECK/);
-  db.close();
-
-  for (let opened = 0; opened < 2; opened++) {
-    db = openDatabase(file).$client;
-    if (opened === 0) assert.deepEqual(plain(db.prepare('SELECT * FROM runs ORDER BY id').all()), before);
-    db.exec('UPDATE runs SET battery_left = 14.5 WHERE id = 5');
-    assert.equal(db.prepare('SELECT count(*) AS n FROM saved_games').get().n, 1);
-    assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'idx_runs%'").get().n, 2);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE sql LIKE '%runs_old%'").get().n, 0);
-    db.close();
-  }
-  db = openDatabase(file).$client;
-  db.exec('DELETE FROM users WHERE id = 1'); // the links between the tables still work
-  assert.equal(db.prepare('SELECT count(*) AS n FROM saved_games').get().n, 0);
-  db.close();
+test('the database itself enforces its rules', async (t) => {
+  const app = await startTestApp(t);
+  const player = await registerPlayer(app, 'aiman');
+  const runId = await startRun(app, player);
+  const refused = async (query, ...params) => {
+    const err = await app.sql(query, ...params).then(() => null, (e) => e);
+    assert.ok(err, `PostgreSQL accepted: ${query}`);
+    return err.code;
+  };
+  // CHECK: the battery can never go above 15
+  assert.equal(await refused('UPDATE runs SET battery_left = 16 WHERE id = $1', runId), '23514');
+  // Partial UNIQUE index: only one unfinished run per player
+  assert.equal(await refused("INSERT INTO runs (user_id, started_at) VALUES ($1, 0)", player.user.id), '23505');
+  // citext UNIQUE: the same name with other capitals is still taken
+  assert.equal(await refused("INSERT INTO users (username, email, password_hash, created_at) VALUES ('AIMAN', 'x@example.test', 'x', 0)"), '23505');
+  // FOREIGN KEY: a run must belong to a real player
+  assert.equal(await refused('INSERT INTO runs (user_id, started_at) VALUES (999, 0)'), '23503');
+  // Row Level Security is on for all 12 tables, so Supabase's web API cannot read them
+  const rls = await app.one("SELECT COUNT(*)::int AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relrowsecurity");
+  assert.equal(rls.n, 12);
 });
 
 test('an ending with a battery charged above the start is recorded', async (t) => {
@@ -289,7 +257,7 @@ test('an ending with a battery charged above the start is recorded', async (t) =
   await solve(player, runId, 'lab_pc', 'fuse_box', 'server_keypad');
   const res = await player.post(`/runs/${runId}/finish`, finishData({ batteryLeft: 15 }));
   assert.equal(res.status, 200);
-  assert.equal(app.db.prepare('SELECT battery_left FROM runs WHERE id = ?').get(runId).battery_left, 15);
+  assert.equal((await app.one('SELECT battery_left FROM runs WHERE id = $1', runId)).battery_left, 15);
 });
 
 test('starting a new run replaces the old one', async (t) => {
@@ -299,5 +267,5 @@ test('starting a new run replaces the old one', async (t) => {
   await player.put(`/runs/${first}/save`, saveState());
   await startRun(app, player);
   assert.equal((await player.get('/save')).body.save, null);
-  assert.equal(app.db.prepare('SELECT status FROM runs WHERE id = ?').get(first).status, 'abandoned');
+  assert.equal((await app.one('SELECT status FROM runs WHERE id = $1', first)).status, 'abandoned');
 });

@@ -22,9 +22,9 @@ export function readSessionToken(req) {
 
 /** Sets req.user when the request has a valid session. Guests get req.user = null. */
 export function loadUser(auth) {
-  return (req, _res, next) => {
+  return async (req, _res, next) => {
     const token = readSessionToken(req);
-    req.user = token ? auth.findUserBySession(token) : null;
+    req.user = token ? await auth.findUserBySession(token) : null;
     next();
   };
 }

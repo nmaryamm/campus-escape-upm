@@ -14,10 +14,10 @@
 <text x="218" y="157" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
 <text x="328" y="157" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end">FK</text>
 <text x="52" y="182" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">created_at</text>
-<text x="218" y="182" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="218" y="182" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="328" y="182" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end"></text>
 <text x="52" y="207" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">last_seen_at</text>
-<text x="218" y="207" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="218" y="207" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="328" y="207" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end"></text>
 <rect x="40" y="278" width="300" height="215" rx="5" fill="#ffffff" stroke="#2d6aa6" stroke-width="1.5"/>
 <path d="M40 312 V283 a5 5 0 0 1 5 -5 H335 a5 5 0 0 1 5 5 V312 z" fill="#2d6aa6"/>
@@ -27,10 +27,10 @@
 <text x="218" y="330" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
 <text x="328" y="330" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end">PK</text>
 <text x="52" y="355" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">username</text>
-<text x="218" y="355" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">TEXT</text>
+<text x="218" y="355" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">CITEXT</text>
 <text x="328" y="355" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end"></text>
 <text x="52" y="380" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">email</text>
-<text x="218" y="380" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">TEXT</text>
+<text x="218" y="380" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">CITEXT</text>
 <text x="328" y="380" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end"></text>
 <text x="52" y="405" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">password_hash</text>
 <text x="218" y="405" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">TEXT</text>
@@ -39,10 +39,10 @@
 <text x="218" y="430" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">TEXT</text>
 <text x="328" y="430" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end"></text>
 <text x="52" y="455" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">is_active</text>
-<text x="218" y="455" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="218" y="455" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BOOLEAN</text>
 <text x="328" y="455" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end"></text>
 <text x="52" y="480" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">created_at</text>
-<text x="218" y="480" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="218" y="480" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="328" y="480" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end"></text>
 <rect x="40" y="551" width="300" height="115" rx="5" fill="#ffffff" stroke="#2d6aa6" stroke-width="1.5"/>
 <path d="M40 585 V556 a5 5 0 0 1 5 -5 H335 a5 5 0 0 1 5 5 V585 z" fill="#2d6aa6"/>
@@ -56,7 +56,7 @@
 <text x="218" y="628" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">TEXT</text>
 <text x="328" y="628" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end">PK, FK</text>
 <text x="52" y="653" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">unlocked_at</text>
-<text x="218" y="653" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="218" y="653" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="328" y="653" font-size="12.5" font-weight="700" fill="#2d6aa6" text-anchor="end"></text>
 <rect x="40" y="724" width="300" height="115" rx="5" fill="#ffffff" stroke="#6b5a2e" stroke-width="1.5"/>
 <path d="M40 758 V729 a5 5 0 0 1 5 -5 H335 a5 5 0 0 1 5 5 V758 z" fill="#6b5a2e"/>
@@ -82,7 +82,7 @@
 <text x="618" y="157" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">TEXT</text>
 <text x="728" y="157" font-size="12.5" font-weight="700" fill="#6b5a2e" text-anchor="end"></text>
 <text x="452" y="182" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">is_escape</text>
-<text x="618" y="182" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="618" y="182" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BOOLEAN</text>
 <text x="728" y="182" font-size="12.5" font-weight="700" fill="#6b5a2e" text-anchor="end"></text>
 <rect x="440" y="263" width="300" height="265" rx="5" fill="#ffffff" stroke="#2f7d49" stroke-width="1.5"/>
 <path d="M440 297 V268 a5 5 0 0 1 5 -5 H735 a5 5 0 0 1 5 5 V297 z" fill="#2f7d49"/>
@@ -106,16 +106,16 @@
 <text x="618" y="415" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
 <text x="728" y="415" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <text x="452" y="440" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">battery_left</text>
-<text x="618" y="440" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">REAL</text>
+<text x="618" y="440" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">DOUBLE</text>
 <text x="728" y="440" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <text x="452" y="465" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">started_at</text>
-<text x="618" y="465" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="618" y="465" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="728" y="465" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <text x="452" y="490" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">puzzle_seed</text>
-<text x="618" y="490" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="618" y="490" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="728" y="490" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <text x="452" y="515" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">finished_at</text>
-<text x="618" y="515" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="618" y="515" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="728" y="515" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <rect x="440" y="586" width="300" height="115" rx="5" fill="#ffffff" stroke="#2f7d49" stroke-width="1.5"/>
 <path d="M440 620 V591 a5 5 0 0 1 5 -5 H735 a5 5 0 0 1 5 5 V620 z" fill="#2f7d49"/>
@@ -125,10 +125,10 @@
 <text x="618" y="638" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
 <text x="728" y="638" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end">PK, FK</text>
 <text x="452" y="663" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">state</text>
-<text x="618" y="663" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">TEXT</text>
+<text x="618" y="663" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">JSONB</text>
 <text x="728" y="663" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <text x="452" y="688" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">updated_at</text>
-<text x="618" y="688" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="618" y="688" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="728" y="688" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <rect x="840" y="80" width="300" height="90" rx="5" fill="#ffffff" stroke="#2f7d49" stroke-width="1.5"/>
 <path d="M840 114 V85 a5 5 0 0 1 5 -5 H1135 a5 5 0 0 1 5 5 V114 z" fill="#2f7d49"/>
@@ -157,10 +157,10 @@
 <text x="1018" y="350" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">TEXT</text>
 <text x="1128" y="350" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end">FK</text>
 <text x="852" y="375" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">is_correct</text>
-<text x="1018" y="375" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="1018" y="375" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BOOLEAN</text>
 <text x="1128" y="375" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <text x="852" y="400" font-size="14" font-weight="400" fill="#1b2430" text-anchor="start">attempted_at</text>
-<text x="1018" y="400" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">INTEGER</text>
+<text x="1018" y="400" font-size="12.5" font-weight="400" fill="#566173" text-anchor="start">BIGINT</text>
 <text x="1128" y="400" font-size="12.5" font-weight="700" fill="#2f7d49" text-anchor="end"></text>
 <rect x="840" y="491" width="300" height="115" rx="5" fill="#ffffff" stroke="#2f7d49" stroke-width="1.5"/>
 <path d="M840 525 V496 a5 5 0 0 1 5 -5 H1135 a5 5 0 0 1 5 5 V525 z" fill="#2f7d49"/>
