@@ -18,7 +18,7 @@ test('register, log out and log in again', async (t) => {
 test('passwords are stored as bcrypt hashes and never returned', async (t) => {
   const app = await startTestApp(t);
   const player = await registerPlayer(app, 'aiman');
-  const row = app.db.prepare('SELECT password_hash FROM users').get();
+  const row = await app.one('SELECT password_hash FROM users');
   assert.match(row.password_hash, /^\$2[aby]\$/);
   assert.deepEqual(Object.keys(player.user).sort(), ['email', 'id', 'role', 'username']);
 });
@@ -71,7 +71,7 @@ test('SQL injection text is treated as plain text', async (t) => {
     email: `x'or'1'='1'--@example.test`, password: `' OR '1'='1`,
   });
   assert.equal(res.status, 401);
-  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
+  assert.equal((await app.one('SELECT COUNT(*)::int AS n FROM users')).n, 1);
 });
 
 test('session cookie is protected and only its hash is stored', async (t) => {
@@ -80,19 +80,19 @@ test('session cookie is protected and only its hash is stored', async (t) => {
   assert.match(player.setCookie, /HttpOnly/);
   assert.match(player.setCookie, /SameSite=Strict/);
   const token = player.cookie.split('=')[1];
-  assert.notEqual(app.db.prepare('SELECT token_hash FROM sessions').get().token_hash, token);
+  assert.notEqual((await app.one('SELECT token_hash FROM sessions')).token_hash, token);
 });
 
 test('sessions end after inactivity and after the maximum age', async (t) => {
   const app = await startTestApp(t);
   const player = await registerPlayer(app, 'aiman');
-  app.db.prepare('UPDATE sessions SET last_seen_at = ?').run(Date.now() - 31 * 60_000);
+  await app.sql('UPDATE sessions SET last_seen_at = $1', Date.now() - 31 * 60_000);
   assert.equal((await player.get('/progress')).status, 401);
-  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 0);
+  assert.equal((await app.one('SELECT COUNT(*)::int AS n FROM sessions')).n, 0);
 
   await player.post('/auth/login', { email: 'aiman@example.test', password: PASSWORD });
   assert.equal((await player.get('/progress')).status, 200);
-  app.db.prepare('UPDATE sessions SET created_at = ?').run(Date.now() - 9 * 3_600_000);
+  await app.sql('UPDATE sessions SET created_at = $1', Date.now() - 9 * 3_600_000);
   assert.equal((await player.get('/progress')).status, 401);
 });
 
@@ -137,4 +137,16 @@ test('security headers, bad JSON and unknown routes', async (t) => {
   });
   assert.equal(bad.status, 400);
   assert.deepEqual(await bad.json(), { error: 'Request is not valid JSON.' });
+});
+
+test('behind a hosting proxy (TRUST_PROXY) the session cookie is HTTPS-only', async (t) => {
+  const hosted = await startTestApp(t, { trustProxy: 1 });
+  const player = hosted.client();
+  await player.request('POST', '/auth/register', { username: 'aiman', email: 'aiman@example.test', password: PASSWORD }, { 'X-Forwarded-Proto': 'https' });
+  assert.match(player.setCookie, /; Secure/);
+
+  const local = await startTestApp(t); // without the setting, the header is ignored
+  const other = local.client();
+  await other.request('POST', '/auth/register', { username: 'siti', email: 'siti@example.test', password: PASSWORD }, { 'X-Forwarded-Proto': 'https' });
+  assert.doesNotMatch(other.setCookie, /; Secure/);
 });

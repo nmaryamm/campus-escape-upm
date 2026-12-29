@@ -19,28 +19,28 @@ export function authRoutes(auth, config) {
   });
 
   // A new random token is issued at every login, which prevents session fixation.
-  function signIn(req, res, user) {
+  async function signIn(req, res, user) {
     const oldToken = readSessionToken(req);
-    if (oldToken) auth.endSession(oldToken);
-    const token = auth.startSession(user.id);
+    if (oldToken) await auth.endSession(oldToken);
+    const token = await auth.startSession(user.id);
     res.cookie(SESSION_COOKIE, token, cookieOptions(req, config.sessionMaxMs));
   }
 
   router.post('/register', registerLimit, async (req, res) => {
     const user = await auth.register(validate(schemas.register, req.body));
-    signIn(req, res, user);
+    await signIn(req, res, user);
     res.status(201).json({ user });
   });
 
   router.post('/login', loginLimit, async (req, res) => {
     const user = await auth.login(validate(schemas.login, req.body));
-    signIn(req, res, user);
+    await signIn(req, res, user);
     res.json({ user });
   });
 
-  router.post('/logout', (req, res) => {
+  router.post('/logout', async (req, res) => {
     const token = readSessionToken(req);
-    if (token) auth.endSession(token);
+    if (token) await auth.endSession(token);
     res.clearCookie(SESSION_COOKIE, cookieOptions(req));
     res.status(204).end();
   });

@@ -15,10 +15,11 @@ Each part lists what to **do**, what to **say**, and which rubric criteria it co
    ```
 
 2. Open http://localhost:3000 and register two accounts: one called `demo_story` and one called `demo_admin`. Use made-up emails, because the admin list in Part 5 shows them on the screen.
-3. In another terminal, make the second account an admin. Use the email you registered it with:
+3. Stop the server with **Ctrl + C**, make the second account an admin (use the email you registered it with), then start the server again:
 
    ```
    npm run make-admin -- the-admin-email@example.com
+   npm start
    ```
 
 4. Log in as `demo_story` and make the saved game for Part 3:
@@ -101,7 +102,7 @@ If Pak Mat stops you on the way, answer him. It makes a good extra moment and do
 |---|---|
 | Show `architecture.png`. | "The browser runs the game. It talks to our Express server with JSON. Every request goes through the security checks, the routes, the validation and then the services, which use the database." |
 | Show `database.png`. | "We have 12 tables. A user has many runs. Each run has its puzzle attempts, its items and its story choices, joined by foreign keys." |
-| In the second terminal, run `npm run show-db`. | "Here is the game we just played: the ending, the promise, and the hashed passwords." |
+| Open the Supabase dashboard → **Table Editor** → `runs`, `story_choices` and `users`. (On the local database instead: stop the server with **Ctrl + C**, then run `npm run show-db`.) | "Here is the game we just played: the ending, the promise, and the hashed passwords. The database is PostgreSQL on Supabase." |
 
 **CRUD examples, if asked:** registering *creates* a user, the leaderboard *reads* runs, autosave *updates* the saved game, and finishing a run *deletes* its saved game.
 
@@ -135,8 +136,11 @@ Puzzle answers are random for each game and checked on the server, and it reject
 **How are the puzzles random?**
 The server picks a random number for each new game and stores it with the run. It works out all three puzzles from that number, so a saved game shows the same puzzles when you continue.
 
-**Why SQLite?**
-It needs no separate database program, so the project runs on any laptop with Node.js. It still gives us foreign keys, constraints and transactions.
+**Why PostgreSQL and Supabase?**
+PostgreSQL is a full relational database with foreign keys, constraints and transactions, and Supabase hosts it online for free, so the hosted game keeps its data. On our laptops and in the tests the same PostgreSQL runs inside Node (PGlite), so nobody needs an account to work on the project.
+
+**Can someone read our tables through Supabase's own API?**
+No. Row Level Security is switched on for every table with no policies, so Supabase's web API sees nothing. Only our Express server, which owns the tables, can use them. The connection string is a secret that lives only in the hosting settings, never in GitHub.
 
 **Why an ORM, and which one?**
 Drizzle ORM. The tables are JavaScript models in `server/db/schema.js`, the queries are ORM calls instead of SQL strings, and drizzle-kit writes the migrations. It reads almost like SQL, so we still understand what each query does. Run `npm run db:studio` to show the tables visually.

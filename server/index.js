@@ -4,11 +4,11 @@ import path from 'node:path';
 import express from 'express';
 import { createApp } from './app.js';
 import { PROJECT_ROOT, loadConfig } from './config.js';
-import { openDatabase } from './db/database.js';
+import { closeDatabase, openDatabase } from './db/database.js';
 
 const isDev = process.argv.includes('--dev');
 const config = loadConfig();
-const db = openDatabase(config.databaseFile);
+const db = await openDatabase(config.databaseUrl ? { url: config.databaseUrl } : { dir: config.databaseDir });
 const app = createApp({ db, config });
 const server = http.createServer(app);
 
@@ -37,11 +37,12 @@ server.on('error', (err) => {
 server.listen(config.port, config.host, () => {
   const shownHost = ['0.0.0.0', '127.0.0.1'].includes(config.host) ? 'localhost' : config.host;
   console.log(`Campus Escape UPM: After Dark is running at http://${shownHost}:${config.port}`);
+  console.log(config.databaseUrl ? 'Database: Supabase (DATABASE_URL)' : `Database: local PGlite folder ${config.databaseDir}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    db.$client.close();
+  process.on(signal, async () => {
+    await closeDatabase(db);
     process.exit(0);
   });
 }
