@@ -211,7 +211,7 @@ export function createHudUI(container, worldData, callbacks) {
           <p id="sms-text" class="mt-1 text-xs leading-snug text-slate-100"></p>
         </div>
         <div id="hud-inventory" class="hidden sm:flex flex-wrap gap-1.5"></div>
-        <div class="hidden sm:block text-[11px] font-mono text-slate-300 bg-slate-950/90 px-2.5 py-1 rounded-lg border border-slate-800 w-fit">
+        <div id="keyboard-hint" class="hidden sm:block text-[11px] font-mono text-slate-300 bg-slate-950/90 px-2.5 py-1 rounded-lg border border-slate-800 w-fit">
           Click/Drag: Look · WASD: Move · E: Interact · F: Torch · B: Bike · V: Cam · H: Guide
         </div>
       </div>
@@ -234,7 +234,9 @@ export function createHudUI(container, worldData, callbacks) {
           <div id="touch-joystick-knob" class="h-11 w-11 rounded-full border border-sky-300 bg-sky-500/70"></div>
         </div>
         <!-- Mobile Action Buttons -->
-        <div class="absolute bottom-[212px] right-3 grid grid-cols-2 gap-2 pointer-events-auto">
+        <!-- On a sideways phone there is no room above the radar, so they sit beside it. -->
+        <div id="mob-actions" class="absolute bottom-[212px] right-3 [@media(max-height:500px)]:bottom-3 [@media(max-height:500px)]:right-[188px] grid grid-cols-2 gap-2 pointer-events-auto">
+          <button id="mob-run" type="button" aria-pressed="false" class="col-span-2 rounded-xl border px-3 py-2.5 font-mono text-xs font-bold">Run</button>
           <button id="mob-interact" class="rounded-xl border border-sky-400/60 bg-slate-950/90 px-3 py-2.5 font-mono text-xs font-bold text-sky-200">Interact</button>
           <button id="mob-torch" class="rounded-xl border border-amber-400/60 bg-slate-950/90 px-3 py-2.5 font-mono text-xs font-bold text-amber-200">Torch</button>
           <button id="mob-jump" class="rounded-xl border border-slate-600 bg-slate-950/90 px-3 py-2.5 font-mono text-xs font-bold text-slate-200">Jump</button>
@@ -307,6 +309,7 @@ export function createHudUI(container, worldData, callbacks) {
   const minimapCanvas = uiLayer.querySelector('#minimap-canvas');
   const btnMinimapToggle = uiLayer.querySelector('#btn-minimap-toggle');
   const mobileControlsEl = uiLayer.querySelector('#mobile-controls');
+  const keyboardHintEl = uiLayer.querySelector('#keyboard-hint');
   const screenOverlay = uiLayer.querySelector('#screen-overlay');
 
   let minimapExpanded = false;
@@ -372,6 +375,19 @@ export function createHudUI(container, worldData, callbacks) {
   });
 
   // Mobile touch buttons & hiding heartbeat actions
+  const mobRunBtn = uiLayer.querySelector('#mob-run');
+  /** Run is switched on and off, so the other thumb stays free to look around. */
+  function syncRunButton() {
+    const on = callbacks.isMobileRunOn();
+    mobRunBtn.textContent = on ? 'Run: ON' : 'Run';
+    mobRunBtn.setAttribute('aria-pressed', String(on));
+    for (const name of ['border-rose-300', 'bg-rose-500', 'text-white']) mobRunBtn.classList.toggle(name, on);
+    for (const name of ['border-rose-400/60', 'bg-slate-950/90', 'text-rose-200']) mobRunBtn.classList.toggle(name, !on);
+  }
+  mobRunBtn.addEventListener('click', () => {
+    callbacks.onMobileRun(!callbacks.isMobileRunOn());
+    syncRunButton();
+  });
   uiLayer.querySelector('#mob-interact')?.addEventListener('click', () => callbacks.onMobileInteract());
   uiLayer.querySelector('#mob-torch')?.addEventListener('click', () => callbacks.onMobileTorch());
   uiLayer.querySelector('#mob-jump')?.addEventListener('click', () => callbacks.onMobileJump());
@@ -687,6 +703,7 @@ export function createHudUI(container, worldData, callbacks) {
 
     screenOverlay.querySelector('#pause-touch')?.addEventListener('change', (e) => {
       forceMobileControls = Boolean(e.target.checked);
+      if (!forceMobileControls) callbacks.onMobileRun(false);
       notifyState();
     });
 
@@ -1136,6 +1153,7 @@ export function createHudUI(container, worldData, callbacks) {
                   <div><span class="text-white">F:</span> Toggle Torchlight (saves battery when off)</div>
                   <div><span class="text-white">B:</span> Mount/Dismount Yellow Bike · <span class="text-white">R:</span> Bell</div>
                   <div><span class="text-white">V:</span> Camera (Chase / 1st-Person / Overhead)</div>
+                  <div><span class="text-white">On a phone:</span> Joystick to walk · Tap <span class="text-white">Run</span> to switch running on or off</div>
                   <div><span class="text-white">T:</span> Answer your phone · <span class="text-white">1-3:</span> Choose a reply</div>
                 </div>
               </div>
@@ -1373,6 +1391,8 @@ export function createHudUI(container, worldData, callbacks) {
       }
 
       // Mobile controls visibility
+      syncRunButton();
+      keyboardHintEl.classList.toggle('sm:block', !forceMobileControls);
       mobileControlsEl.classList.toggle(
         'hidden',
         !forceMobileControls || gameState.isHiding || gameState.paused || Boolean(gameState.activeModal)

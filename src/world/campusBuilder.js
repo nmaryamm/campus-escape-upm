@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isTouchDevice } from '../utils/touch.js';
 import { isSceneAvailable } from '../game/dialogues.js';
 import { COLLECTIBLE_DEFS, gameState } from '../game/state.js';
 import {
@@ -345,7 +346,7 @@ export function buildCampusWorld(scene, renderer = null) {
   const moonLight = new THREE.DirectionalLight('#b5d0f7', 1.12);
   moonLight.position.set(-85, 110, -70);
   moonLight.castShadow = true;
-  moonLight.shadow.mapSize.set(2048, 2048);
+  moonLight.shadow.mapSize.setScalar(isTouchDevice ? 1024 : 2048);
   moonLight.shadow.camera.left = -105;
   moonLight.shadow.camera.right = 105;
   moonLight.shadow.camera.top = 105;

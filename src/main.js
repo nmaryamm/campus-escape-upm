@@ -27,6 +27,9 @@ import { createPuzzleUI } from './puzzles/puzzles.js';
 import { createDialogueUI } from './ui/dialogue.js';
 import { createHudUI } from './ui/hud.js';
 import { audio } from './utils/audio.js';
+import { blockPullToRefresh, isTouchDevice } from './utils/touch.js';
+
+blockPullToRefresh();
 
 const appEl = document.getElementById('app');
 
@@ -55,7 +58,7 @@ const renderer = new THREE.WebGLRenderer({
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
-renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = !isSoftwareGl;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -167,6 +170,8 @@ const hud = createHudUI(appEl, worldData, {
   },
   onCycleCamera: () => player?.cycleCameraMode(),
   onMobileMove: (x, y) => player?.setMobileMove(x, y),
+  onMobileRun: (on) => player?.setMobileRun(on),
+  isMobileRunOn: () => Boolean(player?.isMobileRunOn()),
   onMobileInteract: () => player?.tryInteract(),
   onMobileTorch: () => player?.toggleTorch(),
   onMobileJump: () => player?.triggerJump(),

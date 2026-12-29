@@ -15,6 +15,7 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none; /* no pull-to-refresh in the middle of a game */
     background-color: #050918;
     color: #eef2f6;
     font-family: var(--font-sans);
